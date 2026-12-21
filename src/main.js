@@ -1,0 +1,1099 @@
+import '@fontsource-variable/bricolage-grotesque'
+import '@fontsource-variable/space-grotesk'
+import '@fontsource/space-mono/400.css'
+import '@fontsource/space-mono/700.css'
+import './style.css'
+
+const KINDS = {
+  problem: { label: 'Problems', one: 'problem', many: 'problems', badge: 'Problem' },
+  idea: { label: 'Ideas', one: 'idea', many: 'ideas', badge: 'Idea' },
+}
+
+const SCALE_LABELS = { 1: 'Mild', 2: 'Noticeable', 3: 'Serious', 4: 'Very serious', 5: 'Extreme' }
+const FILTER_LABELS = {
+  all: 'All ratings',
+  high: '80% and up',
+  mid: '50% to 79%',
+  low: 'Under 50%',
+  unrated: 'Not rated yet',
+}
+const SORT_VALUES = new Set(['new', 'top', 'rated'])
+const FILTER_VALUES = new Set(['all', 'high', 'mid', 'low', 'unrated'])
+const VOTER_KEY = 'common-inbox-voter-v1'
+const VOTER_RE = /^[A-Za-z0-9-]{16,64}$/
+const THEME_KEY = 'curebox-theme'
+
+const state = {
+  posts: [],
+  activeKind: 'problem',
+  sort: 'new',
+  ratingFilter: 'all',
+  query: '',
+  reported: new Set(),
+  loading: true,
+  error: null,
+}
+
+const $ = (selector, root = document) => root.querySelector(selector)
+const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector))
+
+const listEl = $('#post-list')
+const feedStatus = $('#feed-status')
+const errorState = $('#error-state')
+const errorText = $('#error-text')
+const retryBtn = $('#retry-btn')
+const emptyState = $('#empty-state')
+const emptyTitle = $('#empty-title')
+const emptyText = $('#empty-text')
+const feedSummary = $('#feed-summary')
+const inboxTitle = $('#inbox-title')
+const sortSelect = $('#sort-select')
+const ratingFilterSelect = $('#rating-filter')
+const shuffleBtn = $('#shuffle-btn')
+const searchInput = $('#search-input')
+const searchClear = $('#search-clear')
+const themeToggle = $('#theme-toggle')
+const inboxTabs = $$('.inbox-tab')
+const postTemplate = $('#post-template')
+const trendingEl = $('#trending')
+const trendProblemsEl = $('#trend-problems')
+const trendIdeasEl = $('#trend-ideas')
+const trendProblemsEmpty = $('#trend-problems-empty')
+const trendIdeasEmpty = $('#trend-ideas-empty')
+const composeDialog = $('#compose-dialog')
+const composeForm = $('#compose-form')
+const composeSubmit = $('#compose-submit')
+const fixField = $('#fix-field')
+const fixSelect = $('#post-fix-for')
+const formError = $('#form-error')
+const titleInput = $('#post-title')
+const descriptionInput = $('#post-description')
+const titleCount = $('#title-count')
+const descriptionCount = $('#description-count')
+const toast = $('#toast')
+const srAnnouncer = $('#sr-announcer')
+
+const numberFormat = new Intl.NumberFormat('en-US')
+const formatNumber = (value) => numberFormat.format(Number(value) || 0)
+
+// ---------- Browser identity (no account needed) ----------
+
+let memoryVoterId = ''
+
+function makeId() {
+  if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID()
+  }
+  return `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`
+}
+
+function getVoterId() {
+  try {
+    const saved = window.localStorage.getItem(VOTER_KEY)
+    if (saved && VOTER_RE.test(saved)) return saved
+    const fresh = makeId()
+    window.localStorage.setItem(VOTER_KEY, fresh)
+    return fresh
+  } catch {
+    if (!memoryVoterId) memoryVoterId = makeId()
+    return memoryVoterId
+  }
+}
+
+const voterId = getVoterId()
+
+// ---------- Shared calculations ----------
+
+function ratingPercent(post) {
+  return post.kind === 'problem' ? post.severityPercent : post.goodPercent
+}
+
+function ratingValue(post) {
+  const percent = ratingPercent(post)
+  return percent === null || percent === undefined ? -1 : percent
+}
+
+function totalVotes(post) {
+  if (post.kind === 'problem') return post.severityCount || 0
+  return (post.goodCount || 0) + (post.notGoodCount || 0)
+}
+
+function byNewest(a, b) {
+  return b.createdAt.localeCompare(a.createdAt) || String(b.id).localeCompare(String(a.id))
+}
+
+function matchesRatingFilter(post) {
+  const percent = ratingPercent(post)
+  switch (state.ratingFilter) {
+    case 'unrated':
+      return percent === null || percent === undefined
+    case 'high':
+      return percent !== null && percent !== undefined && percent >= 80
+    case 'mid':
+      return percent !== null && percent !== undefined && percent >= 50 && percent < 80
+    case 'low':
+      return percent !== null && percent !== undefined && percent < 50
+    default:
+      return true
+  }
+}
+
+function matchesQuery(post) {
+  const query = state.query.trim().toLowerCase()
+  if (!query) return true
+  return [post.title, post.description, post.country].some((part) =>
+    String(part || '').toLowerCase().includes(query)
+  )
+}
+
+function getVisiblePosts() {
+  const posts = state.posts.filter(
+    (post) => post.kind === state.activeKind && matchesRatingFilter(post) && matchesQuery(post)
+  )
+  return posts.sort((a, b) => {
+    if (state.sort === 'top') {
+      return ratingValue(b) - ratingValue(a) || totalVotes(b) - totalVotes(a) || byNewest(a, b)
+    }
+    if (state.sort === 'rated') {
+      return totalVotes(b) - totalVotes(a) || ratingValue(b) - ratingValue(a) || byNewest(a, b)
+    }
+    return byNewest(a, b)
+  })
+}
+
+function getTrending(kind) {
+  return state.posts
+    .filter((post) => post.kind === kind && (post.recentVotes || 0) > 0)
+    .sort(
+      (a, b) =>
+        (b.recentVotes || 0) - (a.recentVotes || 0) ||
+        ratingValue(b) - ratingValue(a) ||
+        totalVotes(b) - totalVotes(a) ||
+        byNewest(a, b)
+    )
+    .slice(0, 3)
+}
+
+// ---------- API ----------
+
+async function requestJson(url, options = {}) {
+  let response
+  try {
+    response = await fetch(url, options)
+  } catch {
+    throw new Error('Could not reach the server. Check your connection and try again.')
+  }
+  let data = null
+  try {
+    data = await response.json()
+  } catch {
+    // Non-JSON replies fall through to the status check below.
+  }
+  if (!response.ok) {
+    const message =
+      data && typeof data.error === 'string' ? data.error : 'Something went wrong. Please try again.'
+    throw new Error(message)
+  }
+  if (data === null) throw new Error('The server sent an unexpected reply. Please try again.')
+  return data
+}
+
+async function loadPosts() {
+  state.loading = true
+  state.error = null
+  renderFeed()
+  try {
+    const data = await requestJson('/api/posts', {
+      headers: { Accept: 'application/json', 'X-Voter-Id': voterId },
+      cache: 'no-store',
+    })
+    if (!Array.isArray(data.posts)) {
+      throw new Error('The inbox sent an unexpected reply. Please try again.')
+    }
+    state.posts = data.posts
+  } catch (error) {
+    state.error = error instanceof Error ? error.message : 'Could not open the inbox.'
+  } finally {
+    state.loading = false
+    renderFeed()
+  }
+}
+
+async function ratePost(post, value) {
+  const card = findCard(post.id)
+  const hadFocus = Boolean(card && card.contains(document.activeElement))
+  if (card) setCardBusy(card, true)
+
+  try {
+    const data = await requestJson(`/api/posts/${encodeURIComponent(post.id)}/rate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Voter-Id': voterId,
+      },
+      body: JSON.stringify({ value }),
+    })
+    if (!data.post) throw new Error('The inbox sent an unexpected reply. Please try again.')
+
+    const updated = data.post
+    state.posts = state.posts.map((item) => (item.id === updated.id ? updated : item))
+    renderFeed()
+
+    const newCard = findCard(updated.id)
+    if (newCard) {
+      newCard.classList.add('just-rated')
+      window.setTimeout(() => newCard.classList.remove('just-rated'), 650)
+      if (value !== null) {
+        const pressedSelector =
+          updated.kind === 'problem' ? `.scale-btn[data-value="${value}"]` : `.vote-btn[data-vote="${value}"]`
+        const pressedButton = $(pressedSelector, newCard)
+        if (pressedButton) burst(pressedButton)
+      }
+    }
+
+    if (hadFocus) {
+      const wanted = value ?? post.userRating
+      let target = null
+      if (newCard) {
+        if (updated.kind === 'problem') {
+          target =
+            (wanted && newCard.querySelector(`.scale-btn[data-value="${wanted}"]`)) ||
+            newCard.querySelector('.scale-btn')
+        } else {
+          target =
+            (wanted !== null && wanted !== undefined
+              ? newCard.querySelector(`.vote-btn[data-vote="${wanted}"]`)
+              : null) || newCard.querySelector('.vote-btn')
+        }
+      }
+      if (target) target.focus({ preventScroll: true })
+    }
+
+    let message
+    if (updated.kind === 'problem') {
+      message = value === null ? 'Rating removed.' : 'Rating saved. Thanks for weighing in.'
+    } else if (value === 1) {
+      message = 'Good idea counted.'
+    } else if (value === 0) {
+      message = 'Noted — not for you.'
+    } else {
+      message = 'Vote removed.'
+    }
+    showToast(message)
+    srAnnouncer.textContent = message
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Could not save your rating. Try again.'
+    showToast(message)
+    srAnnouncer.textContent = message
+    if (card) setCardBusy(card, false)
+  }
+}
+
+async function toggleMeToo(post) {
+  const card = findCard(post.id)
+  const hadFocus = Boolean(card && card.contains(document.activeElement))
+  if (card) setCardBusy(card, true)
+
+  try {
+    const data = await requestJson(`/api/posts/${encodeURIComponent(post.id)}/metoo`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Voter-Id': voterId,
+      },
+      body: JSON.stringify({ value: !post.userMeToo }),
+    })
+    if (!data.post) throw new Error('The inbox sent an unexpected reply. Please try again.')
+
+    const updated = data.post
+    state.posts = state.posts.map((item) => (item.id === updated.id ? updated : item))
+    renderFeed()
+
+    const newCard = findCard(updated.id)
+    const button = newCard ? $('.metoo-btn', newCard) : null
+    if (button && updated.userMeToo) burst(button)
+    if (hadFocus && button) button.focus({ preventScroll: true })
+
+    const count = updated.meTooCount || 0
+    const message = updated.userMeToo
+      ? `Me too counted. ${formatNumber(count)} ${count === 1 ? 'person has' : 'people have'} this problem.`
+      : 'Me too removed.'
+    showToast(message)
+    srAnnouncer.textContent = message
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Could not save that. Try again.'
+    showToast(message)
+    srAnnouncer.textContent = message
+    if (card) setCardBusy(card, false)
+  }
+}
+
+async function reportPostCard(post, button) {
+  if (button.disabled) return
+  button.disabled = true
+
+  try {
+    const data = await requestJson(`/api/posts/${encodeURIComponent(post.id)}/report`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'X-Voter-Id': voterId },
+    })
+    state.reported.add(post.id)
+
+    if (data.hidden) {
+      state.posts = state.posts.filter((item) => item.id !== post.id)
+      renderFeed()
+      const message = 'Thanks. We hid this post for review.'
+      showToast(message)
+      srAnnouncer.textContent = message
+      return
+    }
+
+    renderFeed()
+    const message = 'Thanks. We will take a look.'
+    showToast(message)
+    srAnnouncer.textContent = message
+  } catch (error) {
+    button.disabled = false
+    const message = error instanceof Error ? error.message : 'Could not send the report. Try again.'
+    showToast(message)
+    srAnnouncer.textContent = message
+  }
+}
+
+async function handleComposeSubmit(event) {
+  event.preventDefault()
+  hideFormError()
+
+  if (!composeForm.checkValidity()) {
+    composeForm.reportValidity()
+    return
+  }
+
+  const formData = new FormData(composeForm)
+  const payload = {
+    kind: String(formData.get('kind') || ''),
+    title: String(formData.get('title') || ''),
+    description: String(formData.get('description') || ''),
+    country: String(formData.get('country') || ''),
+    fixFor: String(formData.get('fixFor') || ''),
+  }
+
+  setComposeBusy(true)
+  try {
+    const data = await requestJson('/api/posts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    if (!data.post) throw new Error('The inbox sent an unexpected reply. Please try again.')
+
+    const post = data.post
+    state.posts = [post, ...state.posts.filter((item) => item.id !== post.id)]
+    state.activeKind = KINDS[post.kind] ? post.kind : 'problem'
+    state.sort = 'new'
+    state.ratingFilter = 'all'
+    state.query = ''
+    sortSelect.value = 'new'
+    ratingFilterSelect.value = 'all'
+    searchInput.value = ''
+    composeForm.reset()
+    populateFixOptions('')
+    syncFixField()
+    syncCounters()
+    composeDialog.close()
+    renderFeed()
+
+    const message = `In the box! Added to ${KINDS[state.activeKind].label}.`
+    showToast(message)
+    srAnnouncer.textContent = message
+
+    $('#inbox').scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+    const newCard = findCard(post.id)
+    if (newCard) newCard.focus({ preventScroll: true })
+  } catch (error) {
+    showFormError(error instanceof Error ? error.message : 'Could not send this. Please try again.')
+  } finally {
+    setComposeBusy(false)
+  }
+}
+
+// ---------- Rendering ----------
+
+function renderFeed() {
+  for (const tab of inboxTabs) {
+    tab.setAttribute('aria-pressed', String(tab.dataset.kind === state.activeKind))
+  }
+  inboxTitle.textContent = state.activeKind === 'problem' ? 'Problems inbox' : 'Ideas inbox'
+  searchInput.placeholder = state.activeKind === 'problem' ? 'Search problems…' : 'Search ideas…'
+  searchClear.hidden = state.query.trim().length === 0
+  updateCounts()
+  listEl.textContent = ''
+  renderTrending()
+
+  if (state.loading) {
+    searchInput.disabled = true
+    feedStatus.hidden = false
+    errorState.hidden = true
+    emptyState.hidden = true
+    listEl.hidden = true
+    feedSummary.textContent = 'Opening the box…'
+    sortSelect.disabled = true
+    ratingFilterSelect.disabled = true
+    return
+  }
+
+  sortSelect.disabled = false
+  ratingFilterSelect.disabled = false
+  searchInput.disabled = false
+
+  if (state.error) {
+    feedStatus.hidden = true
+    errorState.hidden = false
+    emptyState.hidden = true
+    listEl.hidden = true
+    feedSummary.textContent = 'Inbox unavailable'
+    errorText.textContent = state.error
+    return
+  }
+
+  feedStatus.hidden = true
+  errorState.hidden = true
+
+  const kindInfo = KINDS[state.activeKind]
+  const posts = getVisiblePosts()
+  const total = state.posts.filter((post) => post.kind === state.activeKind).length
+
+  const query = state.query.trim()
+  const filtering = state.ratingFilter !== 'all'
+  if (!query && !filtering) {
+    feedSummary.textContent =
+      total === 0
+        ? `No ${kindInfo.many} yet`
+        : `${formatNumber(total)} ${total === 1 ? kindInfo.one : kindInfo.many}`
+  } else {
+    const parts = []
+    if (query) parts.push(`Search: “${query}”`)
+    if (filtering) parts.push(FILTER_LABELS[state.ratingFilter])
+    feedSummary.textContent = `${formatNumber(posts.length)} of ${formatNumber(total)} ${
+      total === 1 ? kindInfo.one : kindInfo.many
+    } · ${parts.join(' · ')}`
+  }
+
+  if (posts.length === 0) {
+    emptyState.hidden = false
+    listEl.hidden = true
+    if (total === 0) {
+      emptyTitle.textContent = 'This box is empty'
+      emptyText.textContent =
+        state.activeKind === 'problem'
+          ? 'Got a daily annoyance worth fixing? Drop the first problem in here.'
+          : 'Got a bright spark? Drop the first idea in here.'
+    } else {
+      emptyTitle.textContent = 'No matches here'
+      emptyText.textContent = query
+        ? 'Try another word, loosen the rating filter, or drop something new in the box.'
+        : 'Loosen the rating filter, or drop something new in the box.'
+    }
+    return
+  }
+
+  emptyState.hidden = true
+  listEl.hidden = false
+
+  const fragment = document.createDocumentFragment()
+  for (const post of posts) fragment.appendChild(buildPostCard(post))
+  listEl.appendChild(fragment)
+}
+
+function buildPostCard(post) {
+  const kindInfo = KINDS[post.kind] || KINDS.idea
+  const card = postTemplate.content.firstElementChild.cloneNode(true)
+  card.dataset.id = post.id
+  card.dataset.kind = post.kind
+
+  $('.badge-label', card).textContent = kindInfo.badge
+  $('.sample-tag', card).hidden = !post.isSample
+  $('.post-title', card).textContent = post.title
+  $('.post-body', card).textContent = post.description
+  $('.place-text', card).textContent = post.country
+    ? `From ${post.country}`
+    : 'From somewhere in the world'
+
+  const timeEl = $('.post-time', card)
+  timeEl.dateTime = post.createdAt
+  timeEl.textContent = relativeTime(post.createdAt)
+  timeEl.title = formatFullDate(post.createdAt)
+
+  const rateNumber = $('.rate-number', card)
+  const rateLabel = $('.rate-label', card)
+  const meterFill = $('.meter-fill', card)
+  const rateSub = $('.rate-sub', card)
+  const scaleWrap = $('.scale-wrap', card)
+  const scale = $('.scale', card)
+  const ideaVotes = $('.idea-votes', card)
+
+  if (post.kind === 'problem') {
+    scaleWrap.hidden = false
+    ideaVotes.hidden = true
+
+    const percent = post.severityPercent
+    rateNumber.textContent = percent === null ? '—' : `${percent}%`
+    rateLabel.textContent = 'severity'
+    meterFill.style.width = `${percent ?? 0}%`
+
+    let summary
+    if (post.severityCount === 0) {
+      summary = 'No ratings yet. Be the first to rate it.'
+    } else {
+      summary = `${formatNumber(post.severityCount)} ${
+        post.severityCount === 1 ? 'rating' : 'ratings'
+      } · ${severityWord(percent)} severity`
+      if (post.userRating) summary += ` · You rated ${post.userRating}/5`
+    }
+    rateSub.textContent = summary
+
+    for (const value of [1, 2, 3, 4, 5]) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'scale-btn'
+      button.dataset.value = String(value)
+      button.textContent = String(value)
+      button.setAttribute('aria-pressed', String(post.userRating === value))
+      button.setAttribute('aria-label', `${value} out of 5: ${SCALE_LABELS[value]}`)
+      button.title = `${value} — ${SCALE_LABELS[value]}`
+      scale.appendChild(button)
+    }
+  } else {
+    scaleWrap.hidden = true
+    ideaVotes.hidden = false
+
+    const percent = post.goodPercent
+    const good = post.goodCount || 0
+    const notGood = post.notGoodCount || 0
+    const total = good + notGood
+
+    rateNumber.textContent = percent === null ? '—' : `${percent}%`
+    rateLabel.textContent = percent === null ? 'good idea rating' : 'say it’s a good idea'
+    meterFill.style.width = `${percent ?? 0}%`
+
+    let summary
+    if (total === 0) {
+      summary = 'No ratings yet. Be the first to vote.'
+    } else {
+      summary = `${formatNumber(total)} ${total === 1 ? 'vote' : 'votes'} · ${formatNumber(
+        good
+      )} good · ${formatNumber(notGood)} not for me`
+      if (post.userRating === 1) summary += ' · Your vote: good idea'
+      else if (post.userRating === 0) summary += ' · Your vote: not for me'
+    }
+    rateSub.textContent = summary
+
+    for (const button of $$('.vote-btn', ideaVotes)) {
+      const voteValue = Number(button.dataset.vote)
+      button.setAttribute('aria-pressed', String(post.userRating === voteValue))
+    }
+  }
+
+  const meTooBtn = $('.metoo-btn', card)
+  if (post.kind === 'problem') {
+    const count = post.meTooCount || 0
+    meTooBtn.hidden = false
+    $('.metoo-label', meTooBtn).textContent = post.userMeToo ? 'Me too ✓' : 'Me too'
+    $('.metoo-count', meTooBtn).textContent = formatNumber(count)
+    meTooBtn.setAttribute('aria-pressed', String(Boolean(post.userMeToo)))
+    meTooBtn.setAttribute(
+      'aria-label',
+      `Me too. ${formatNumber(count)} ${count === 1 ? 'person has' : 'people have'} this problem.`
+    )
+  } else {
+    meTooBtn.hidden = true
+  }
+
+  const fixList = $('.fix-list', card)
+  const fixBtn = $('.fix-btn', card)
+  if (post.kind === 'problem') {
+    fixBtn.hidden = false
+    fixBtn.dataset.problemId = post.id
+    const fixes = state.posts
+      .filter((item) => item.kind === 'idea' && item.fixFor === post.id)
+      .sort(byNewest)
+    for (const fix of fixes.slice(0, 2)) {
+      fixList.appendChild(
+        makeFixChip('Fix', fix.title, fix.id, `Open fix idea: ${fix.title}`)
+      )
+    }
+    if (fixes.length > 2) {
+      const nextFix = fixes[2]
+      fixList.appendChild(
+        makeFixChip('More', `${fixes.length - 2} more fixes`, nextFix.id, `See ${fixes.length - 2} more fixes`)
+      )
+    }
+  } else {
+    fixBtn.hidden = true
+    if (post.fixFor) {
+      const problem = state.posts.find((item) => item.id === post.fixFor && item.kind === 'problem')
+      if (problem) {
+        fixList.appendChild(
+          makeFixChip('Fixes', problem.title, problem.id, `Open problem: ${problem.title}`)
+        )
+      }
+    }
+  }
+
+  const reportBtn = $('.report-btn', card)
+  const reported = state.reported.has(post.id)
+  reportBtn.disabled = reported
+  $('.report-label', reportBtn).textContent = reported ? 'Reported' : 'Report'
+  reportBtn.setAttribute(
+    'aria-label',
+    reported ? 'You reported this post' : `Report this ${kindInfo.one}`
+  )
+
+  return card
+}
+
+function makeFixChip(tag, text, targetId, ariaLabel) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'fix-chip'
+  button.dataset.targetId = targetId
+  button.setAttribute('aria-label', ariaLabel)
+  const tagEl = document.createElement('strong')
+  tagEl.textContent = tag
+  const textEl = document.createElement('span')
+  textEl.textContent = text
+  button.append(tagEl, textEl)
+  return button
+}
+
+function updateCounts() {
+  const counts = { problem: 0, idea: 0 }
+  for (const post of state.posts) {
+    if (Object.prototype.hasOwnProperty.call(counts, post.kind)) counts[post.kind] += 1
+  }
+  for (const tab of inboxTabs) {
+    $('.tab-count', tab).textContent = formatNumber(counts[tab.dataset.kind] || 0)
+  }
+}
+
+function renderTrending() {
+  renderTrendGroup('problem', trendProblemsEl, trendProblemsEmpty)
+  renderTrendGroup('idea', trendIdeasEl, trendIdeasEmpty)
+}
+
+function renderTrendGroup(kind, listEl, emptyEl) {
+  listEl.textContent = ''
+
+  if (state.loading) {
+    emptyEl.textContent = "Checking what's hot…"
+    emptyEl.hidden = false
+    return
+  }
+  if (state.error) {
+    emptyEl.textContent = 'Trending is unavailable right now.'
+    emptyEl.hidden = false
+    return
+  }
+
+  const posts = getTrending(kind)
+  if (posts.length === 0) {
+    emptyEl.textContent =
+      kind === 'problem'
+        ? "Nothing's hot yet. Rate a problem and start the spark."
+        : "Nothing's hot yet. Vote on an idea and start the spark."
+    emptyEl.hidden = false
+    return
+  }
+
+  emptyEl.hidden = true
+
+  posts.forEach((post, index) => {
+    const item = document.createElement('li')
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'trend-item'
+    button.dataset.id = post.id
+    button.dataset.kind = post.kind
+
+    const rank = document.createElement('span')
+    rank.className = 'trend-rank'
+    rank.textContent = String(index + 1)
+    rank.setAttribute('aria-hidden', 'true')
+
+    const body = document.createElement('span')
+    body.className = 'trend-body'
+
+    const title = document.createElement('span')
+    title.className = 'trend-title'
+    title.textContent = post.title
+
+    const meta = document.createElement('span')
+    meta.className = 'trend-meta'
+    const percent = ratingPercent(post) ?? 0
+    const votes = post.recentVotes || 0
+    const voteText = `${formatNumber(votes)} ${votes === 1 ? 'vote' : 'votes'} this week`
+    meta.textContent =
+      kind === 'problem'
+        ? `${percent}% severity · ${voteText}`
+        : `${percent}% say good idea · ${voteText}`
+
+    body.append(title, meta)
+    button.append(rank, body)
+    item.appendChild(button)
+    listEl.appendChild(item)
+  })
+}
+
+function openPost(post, options = {}) {
+  state.activeKind = post.kind
+  state.query = ''
+  searchInput.value = ''
+  state.ratingFilter = 'all'
+  ratingFilterSelect.value = 'all'
+  if (options.top) {
+    state.sort = 'top'
+    sortSelect.value = 'top'
+  }
+  renderFeed()
+
+  const card = findCard(post.id)
+  if (!card) return
+  card.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+  card.classList.add('is-picked')
+  window.setTimeout(() => card.classList.remove('is-picked'), 1300)
+  card.focus({ preventScroll: true })
+}
+
+function findCard(id) {
+  return Array.from(listEl.children).find((card) => card.dataset.id === id) || null
+}
+
+function setCardBusy(card, busy) {
+  for (const button of $$('button', card)) button.disabled = busy
+  card.setAttribute('aria-busy', String(busy))
+}
+
+// ---------- Sparks, counters and random picks ----------
+
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+}
+
+function burst(button) {
+  if (!button || prefersReducedMotion()) return
+  const colors = ['#5798d7', '#b9c255', '#2a5d8f', '#9dbbd3']
+  for (let index = 0; index < 8; index += 1) {
+    const spark = document.createElement('span')
+    spark.className = 'spark'
+    spark.setAttribute('aria-hidden', 'true')
+    const angle = (Math.PI * 2 * index) / 8 + Math.random() * 0.5
+    const distance = 24 + Math.random() * 18
+    spark.style.setProperty('--dx', `${Math.cos(angle) * distance}px`)
+    spark.style.setProperty('--dy', `${Math.sin(angle) * distance}px`)
+    spark.style.setProperty('--rot', `${Math.round(Math.random() * 160 - 80)}deg`)
+    spark.style.background = colors[index % colors.length]
+    button.appendChild(spark)
+    spark.addEventListener('animationend', () => spark.remove(), { once: true })
+    window.setTimeout(() => spark.remove(), 900)
+  }
+}
+
+function updateCounter(input, counter, max) {
+  const used = Array.from(input.value).length
+  counter.textContent = `${used}/${max}`
+  counter.classList.toggle('is-near', used >= max * 0.9)
+}
+
+function syncCounters() {
+  updateCounter(titleInput, titleCount, 100)
+  updateCounter(descriptionInput, descriptionCount, 800)
+}
+
+function surpriseMe(button) {
+  let kind = state.activeKind
+  let pool = state.posts.filter((post) => post.kind === kind)
+  let note = "Here's a random one from this box."
+
+  if (pool.length === 0) {
+    const otherKind = kind === 'problem' ? 'idea' : 'problem'
+    const otherPool = state.posts.filter((post) => post.kind === otherKind)
+    if (otherPool.length === 0) {
+      showToast('The box is empty. Drop something in first.')
+      return
+    }
+    kind = otherKind
+    pool = otherPool
+    note = `Nothing in ${KINDS[state.activeKind].label} yet. Here's one from ${KINDS[kind].label}.`
+  }
+
+  const post = pool[Math.floor(Math.random() * pool.length)]
+  state.activeKind = kind
+  state.ratingFilter = 'all'
+  state.query = ''
+  ratingFilterSelect.value = 'all'
+  searchInput.value = ''
+  renderFeed()
+
+  const card = findCard(post.id)
+  if (!card) return
+  burst(button)
+  card.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' })
+  card.classList.add('is-picked')
+  window.setTimeout(() => card.classList.remove('is-picked'), 1300)
+  card.focus({ preventScroll: true })
+  showToast(note)
+}
+
+// ---------- Small helpers ----------
+
+function severityWord(percent) {
+  if (percent === null || percent === undefined) return ''
+  if (percent >= 80) return 'Extreme'
+  if (percent >= 60) return 'High'
+  if (percent >= 40) return 'Moderate'
+  if (percent >= 20) return 'Low'
+  return 'Mild'
+}
+
+function relativeTime(iso) {
+  const date = new Date(iso)
+  const then = date.getTime()
+  if (Number.isNaN(then)) return ''
+  const seconds = Math.round((then - Date.now()) / 1000)
+  const abs = Math.abs(seconds)
+  if (abs < 45) return 'Just now'
+
+  const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+  if (abs < 3600) return rtf.format(Math.round(seconds / 60), 'minute')
+  if (abs < 86400) return rtf.format(Math.round(seconds / 3600), 'hour')
+  if (abs < 604800) return rtf.format(Math.round(seconds / 86400), 'day')
+
+  const now = new Date()
+  const options = { month: 'short', day: 'numeric' }
+  if (now.getFullYear() !== date.getFullYear()) options.year = 'numeric'
+  return new Intl.DateTimeFormat('en', options).format(date)
+}
+
+function formatFullDate(iso) {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  try {
+    return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  } catch {
+    return ''
+  }
+}
+
+let toastTimer = 0
+function showToast(message) {
+  toast.textContent = message
+  toast.classList.add('is-visible')
+  window.clearTimeout(toastTimer)
+  toastTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 3400)
+}
+
+// ---------- Compose dialog ----------
+
+function populateFixOptions(selectedId = '') {
+  const problems = state.posts.filter((post) => post.kind === 'problem').sort(byNewest)
+  fixSelect.textContent = ''
+  const none = document.createElement('option')
+  none.value = ''
+  none.textContent = 'Not linked to a problem'
+  fixSelect.appendChild(none)
+  for (const problem of problems) {
+    const option = document.createElement('option')
+    option.value = problem.id
+    option.textContent = problem.title
+    fixSelect.appendChild(option)
+  }
+  fixSelect.value = problems.some((problem) => problem.id === selectedId) ? selectedId : ''
+}
+
+function syncFixField() {
+  const checked = composeForm.querySelector('input[name="kind"]:checked')
+  const isIdea = Boolean(checked && checked.value === 'idea')
+  fixField.hidden = !isIdea
+  if (!isIdea) fixSelect.value = ''
+}
+
+function openCompose(kind, options = {}) {
+  composeForm.reset()
+  hideFormError()
+  syncCounters()
+  const chosen = KINDS[kind] ? kind : 'problem'
+  const radio = composeForm.querySelector(`input[name="kind"][value="${chosen}"]`)
+  if (radio) radio.checked = true
+  populateFixOptions(chosen === 'idea' ? options.fixFor || '' : '')
+  syncFixField()
+  composeDialog.showModal()
+  document.body.classList.add('modal-open')
+  window.requestAnimationFrame(() => titleInput.focus())
+}
+
+function showFormError(message) {
+  formError.textContent = message
+  formError.hidden = false
+}
+
+function hideFormError() {
+  formError.hidden = true
+  formError.textContent = ''
+}
+
+function setComposeBusy(busy) {
+  composeSubmit.disabled = busy
+  $('.submit-label', composeSubmit).textContent = busy ? 'Sending…' : 'Drop it in'
+}
+
+// ---------- Theme ----------
+
+function currentTheme() {
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+}
+
+function applyTheme(theme, persist) {
+  const nextTheme = theme === 'dark' ? 'dark' : 'light'
+  document.documentElement.dataset.theme = nextTheme
+  if (persist) {
+    try {
+      window.localStorage.setItem(THEME_KEY, nextTheme)
+    } catch {
+      // Theme still applies for this visit when storage is blocked.
+    }
+  }
+  const label = `Switch to ${nextTheme === 'dark' ? 'light' : 'dark'} mode`
+  themeToggle.setAttribute('aria-label', label)
+  themeToggle.title = label
+  const meta = document.querySelector('meta[name="theme-color"]')
+  if (meta) meta.setAttribute('content', nextTheme === 'dark' ? '#0e1b2a' : '#e6f1fa')
+}
+
+function initTheme() {
+  let saved = ''
+  try {
+    saved = window.localStorage.getItem(THEME_KEY) || ''
+  } catch {
+    saved = ''
+  }
+  if (saved !== 'dark' && saved !== 'light') {
+    const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+    saved = prefersDark ? 'dark' : 'light'
+  }
+  applyTheme(saved, false)
+}
+
+// ---------- Events ----------
+
+function bindEvents() {
+  for (const tab of inboxTabs) {
+    tab.addEventListener('click', () => {
+      const kind = tab.dataset.kind
+      if (!KINDS[kind] || state.activeKind === kind) return
+      state.activeKind = kind
+      renderFeed()
+    })
+  }
+
+  sortSelect.addEventListener('change', () => {
+    state.sort = SORT_VALUES.has(sortSelect.value) ? sortSelect.value : 'new'
+    renderFeed()
+  })
+
+  ratingFilterSelect.addEventListener('change', () => {
+    state.ratingFilter = FILTER_VALUES.has(ratingFilterSelect.value)
+      ? ratingFilterSelect.value
+      : 'all'
+    renderFeed()
+  })
+
+  for (const button of $$('[data-open-compose]')) {
+    button.addEventListener('click', () => openCompose(state.activeKind))
+  }
+
+  for (const button of $$('[data-close-compose]')) {
+    button.addEventListener('click', () => composeDialog.close())
+  }
+
+  composeDialog.addEventListener('click', (event) => {
+    if (event.target === composeDialog) composeDialog.close()
+  })
+
+  composeDialog.addEventListener('close', () => {
+    document.body.classList.remove('modal-open')
+  })
+
+  composeForm.addEventListener('submit', handleComposeSubmit)
+  retryBtn.addEventListener('click', loadPosts)
+  shuffleBtn.addEventListener('click', () => surpriseMe(shuffleBtn))
+  titleInput.addEventListener('input', syncCounters)
+  descriptionInput.addEventListener('input', syncCounters)
+
+  for (const radio of $$('input[name="kind"]', composeForm)) {
+    radio.addEventListener('change', syncFixField)
+  }
+
+  searchInput.addEventListener('input', () => {
+    state.query = searchInput.value
+    renderFeed()
+  })
+
+  searchClear.addEventListener('click', () => {
+    state.query = ''
+    searchInput.value = ''
+    renderFeed()
+    searchInput.focus()
+  })
+
+  themeToggle.addEventListener('click', () => {
+    applyTheme(currentTheme() === 'dark' ? 'light' : 'dark', true)
+  })
+
+  listEl.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target.closest('button') : null
+    if (!target || !listEl.contains(target)) return
+
+    if (target.classList.contains('fix-chip')) {
+      const linked = state.posts.find((item) => item.id === target.dataset.targetId)
+      if (linked) openPost(linked)
+      return
+    }
+
+    const card = target.closest('.post')
+    if (!card) return
+    const post = state.posts.find((item) => item.id === card.dataset.id)
+    if (!post) return
+
+    if (target.classList.contains('vote-btn')) {
+      const value = Number(target.dataset.vote)
+      if (value === 0 || value === 1) {
+        ratePost(post, post.userRating === value ? null : value)
+      }
+    } else if (target.classList.contains('scale-btn')) {
+      const value = Number(target.dataset.value)
+      if (Number.isInteger(value)) ratePost(post, post.userRating === value ? null : value)
+    } else if (target.classList.contains('metoo-btn')) {
+      toggleMeToo(post)
+    } else if (target.classList.contains('report-btn')) {
+      reportPostCard(post, target)
+    } else if (target.classList.contains('fix-btn')) {
+      openCompose('idea', { fixFor: post.id })
+    }
+  })
+
+  trendingEl.addEventListener('click', (event) => {
+    const target = event.target instanceof Element ? event.target.closest('.trend-item') : null
+    if (!target) return
+    const post = state.posts.find((item) => item.id === target.dataset.id)
+    if (post) openPost(post, { top: true })
+  })
+}
+
+sortSelect.value = state.sort
+ratingFilterSelect.value = state.ratingFilter
+syncCounters()
+initTheme()
+bindEvents()
+loadPosts()

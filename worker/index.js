@@ -1,0 +1,646 @@
+// Curebox API + static asset handler for Freebuff Sites.
+// Storage: one D1 database bound as env.DB (tables: posts, ratings).
+
+const KINDS = new Set(['problem', 'idea'])
+const VOTER_RE = /^[A-Za-z0-9-]{16,64}$/
+const ID_RE = /^[A-Za-z0-9-]{1,64}$/
+const MAX_BODY_CHARS = 12_000
+const MAX_POSTS = 500
+const TRENDING_DAYS = 7
+const REPORT_HIDE_THRESHOLD = 3
+const PROFANITY = [
+  'asshole',
+  'arsehole',
+  'bastard',
+  'bitch',
+  'bitches',
+  'bollocks',
+  'bullshit',
+  'cock',
+  'crap',
+  'cunt',
+  'dick',
+  'douchebag',
+  'faggot',
+  'fuck',
+  'fucked',
+  'fucker',
+  'fucking',
+  'motherfucker',
+  'nigga',
+  'nigger',
+  'piss',
+  'prick',
+  'pussy',
+  'retard',
+  'retarded',
+  'shit',
+  'shitty',
+  'slut',
+  'twat',
+  'wanker',
+  'whore',
+]
+
+const SAMPLE_POSTS = [
+  {
+    id: 'sample-cold-tap',
+    kind: 'problem',
+    title: 'Cold tap water takes a minute to warm up',
+    description:
+      'In many homes, a lot of clean water goes down the drain while we wait for hot water. A small diverter or a faster heater could save water every day.',
+    country: 'India',
+    createdAt: '2026-12-18T08:15:00.000Z',
+  },
+  {
+    id: 'sample-medicine-labels',
+    kind: 'problem',
+    title: 'Medicine labels are hard to read for older people',
+    description:
+      'Small print and tiny dosage instructions make it easy to take the wrong amount. Clearer labels with simple pictures could prevent real harm.',
+    country: 'Kenya',
+    createdAt: '2026-12-17T14:40:00.000Z',
+  },
+  {
+    id: 'sample-water-map',
+    kind: 'idea',
+    title: 'A shared map of free drinking water points',
+    description:
+      'Travellers and residents could refill a bottle instead of buying plastic. Local cafes, parks and public taps could add themselves to one open map.',
+    country: 'Spain',
+    createdAt: '2026-12-16T10:05:00.000Z',
+  },
+  {
+    id: 'sample-food-safety-app',
+    kind: 'idea',
+    title: 'An app that checks if food is still safe to eat',
+    description:
+      'Scan a receipt or type a food item to see how long it usually keeps and what signs to check. It could cut down on everyday food waste at home.',
+    country: 'Japan',
+    createdAt: '2026-12-15T19:20:00.000Z',
+  },
+  {
+    id: 'sample-night-bus-stops',
+    kind: 'problem',
+    title: 'Bus stops are hard to find and read at night',
+    description:
+      'In many cities, stop signs are dark, faded or missing route numbers. Lit signs with live arrival times would make public transport easier to trust after sunset.',
+    country: 'Brazil',
+    createdAt: '2026-12-14T06:50:00.000Z',
+  },
+]
+
+// ---------- Schema and data upgrades ----------
+
+let schemaReady = null
+
+function ensureSchema(db) {
+  if (!schemaReady) {
+    schemaReady = initSchema(db).catch((error) => {
+      schemaReady = null
+      throw error
+    })
+  }
+  return schemaReady
+}
+
+async function initSchema(db) {
+  const statements = [
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS posts (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('problem', 'idea')),
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        country TEXT NOT NULL DEFAULT '',
+        is_sample INTEGER NOT NULL DEFAULT 0,
+        severity_sum INTEGER NOT NULL DEFAULT 0,
+        severity_count INTEGER NOT NULL DEFAULT 0,
+        good_count INTEGER NOT NULL DEFAULT 0,
+        not_good_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      )
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS ratings (
+        post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+        voter_id TEXT NOT NULL,
+        value INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (post_id, voter_id)
+      )
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS me_toos (
+        post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+        voter_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (post_id, voter_id)
+      )
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS reports (
+        post_id TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+        voter_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (post_id, voter_id)
+      )
+    `),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_ratings_post ON ratings(post_id)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_ratings_recent ON ratings(post_id, updated_at)'),
+    ...SAMPLE_POSTS.map((post) =>
+      db
+        .prepare(`
+          INSERT OR IGNORE INTO posts
+            (id, kind, title, description, country, is_sample, created_at)
+          VALUES (?, ?, ?, ?, ?, 1, ?)
+        `)
+        .bind(post.id, post.kind, post.title, post.description, post.country, post.createdAt)
+    ),
+  ]
+  await db.batch(statements)
+
+  // Upgrade databases created by older versions:
+  // add the "not for me" total, the linked problem and the hidden flag,
+  // and fold app ideas into Ideas.
+  const tableInfo = await db.prepare('PRAGMA table_info(posts)').all()
+  const columns = new Set((tableInfo.results || []).map((column) => column.name))
+  const upgrades = [
+    ['not_good_count', 'INTEGER NOT NULL DEFAULT 0'],
+    ['fix_for', "TEXT NOT NULL DEFAULT ''"],
+    ['is_hidden', 'INTEGER NOT NULL DEFAULT 0'],
+  ]
+  for (const [name, definition] of upgrades) {
+    if (columns.has(name)) continue
+    try {
+      await db.prepare(`ALTER TABLE posts ADD COLUMN ${name} ${definition}`).run()
+    } catch (error) {
+      if (!/duplicate column/i.test(String(error && error.message))) throw error
+    }
+  }
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_posts_fix_for ON posts(fix_for)').run()
+  await db.prepare("UPDATE posts SET kind = 'idea' WHERE kind = 'app'").run()
+}
+
+// ---------- Helpers ----------
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      ...extraHeaders,
+    },
+  })
+}
+
+function isSameOrigin(request) {
+  const origin = request.headers.get('origin')
+  if (origin) {
+    try {
+      if (new URL(origin).origin !== new URL(request.url).origin) return false
+    } catch {
+      return false
+    }
+  }
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return false
+  return true
+}
+
+async function readJson(request) {
+  const declared = Number(request.headers.get('content-length') || 0)
+  if (declared > MAX_BODY_CHARS) {
+    return { error: 'The message is too large.', status: 413 }
+  }
+  let text
+  try {
+    text = await request.text()
+  } catch {
+    return { error: 'Could not read the request body.', status: 400 }
+  }
+  if (text.length > MAX_BODY_CHARS) {
+    return { error: 'The message is too large.', status: 413 }
+  }
+  let body
+  try {
+    body = JSON.parse(text)
+  } catch {
+    return { error: 'Request body must be valid JSON.', status: 400 }
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return { error: 'Request body must be a JSON object.', status: 400 }
+  }
+  return { body }
+}
+
+function charLength(value) {
+  return Array.from(value).length
+}
+
+function cleanLine(value) {
+  if (typeof value !== 'string') return ''
+  return value
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function cleanParagraph(value) {
+  if (typeof value !== 'string') return ''
+  return value
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .join('\n')
+    .trim()
+}
+
+function recentCutoff() {
+  return new Date(Date.now() - TRENDING_DAYS * 86_400_000).toISOString()
+}
+
+function normalizeForFilter(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/0/g, 'o')
+    .replace(/1/g, 'i')
+    .replace(/3/g, 'e')
+    .replace(/4/g, 'a')
+    .replace(/5/g, 's')
+    .replace(/\$/g, 's')
+    .replace(/@/g, 'a')
+}
+
+function hasProfanity(...parts) {
+  const text = parts.map(normalizeForFilter).join(' ')
+  return PROFANITY.some((word) => new RegExp(`(^|[^a-z])${word}([^a-z]|$)`).test(text))
+}
+
+function rowToPost(row) {
+  const isProblem = row.kind === 'problem'
+  const severityPercent =
+    isProblem && row.severity_count > 0
+      ? Math.round((row.severity_sum / (row.severity_count * 5)) * 100)
+      : null
+
+  const goodCount = isProblem ? 0 : Number(row.good_count) || 0
+  const notGoodCount = isProblem ? 0 : Number(row.not_good_count) || 0
+  const ideaTotal = goodCount + notGoodCount
+  const goodPercent =
+    !isProblem && ideaTotal > 0 ? Math.round((goodCount / ideaTotal) * 100) : null
+
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    description: row.description,
+    country: row.country,
+    isSample: Boolean(row.is_sample),
+    fixFor: row.fix_for || '',
+    createdAt: row.created_at,
+    severitySum: isProblem ? row.severity_sum : 0,
+    severityCount: isProblem ? row.severity_count : 0,
+    severityPercent,
+    goodCount,
+    notGoodCount,
+    ideaTotal,
+    goodPercent,
+    meTooCount: Number(row.me_too_count) || 0,
+    userMeToo: Boolean(row.user_me_too),
+    recentVotes: Number(row.recent_votes) || 0,
+    userRating: row.user_rating ?? null,
+  }
+}
+
+function voterFromRequest(request) {
+  const raw = request.headers.get('x-voter-id') || ''
+  return VOTER_RE.test(raw) ? raw : ''
+}
+
+// The first three placeholders are the trending cutoff and the browser ID
+// (for ratings, then for "me too"). Callers bind (cutoff, voterId, voterId, ...extra).
+const SELECT_POST = `
+  SELECT p.*,
+    r.value AS user_rating,
+    (
+      SELECT COUNT(*)
+      FROM ratings rt
+      WHERE rt.post_id = p.id AND rt.updated_at >= ?
+    ) AS recent_votes,
+    (
+      SELECT COUNT(*)
+      FROM me_toos mt
+      WHERE mt.post_id = p.id
+    ) AS me_too_count,
+    (
+      SELECT COUNT(*)
+      FROM me_toos mu
+      WHERE mu.post_id = p.id AND mu.voter_id = ?
+    ) AS user_me_too
+  FROM posts p
+  LEFT JOIN ratings r ON r.post_id = p.id AND r.voter_id = ?
+`
+
+async function getPost(db, id, voterId) {
+  const row = await db
+    .prepare(`${SELECT_POST} WHERE p.is_hidden = 0 AND p.id = ?`)
+    .bind(recentCutoff(), voterId, voterId, id)
+    .first()
+  return row ? rowToPost(row) : null
+}
+
+// ---------- Route handlers ----------
+
+async function listPosts(request, db) {
+  const voterId = voterFromRequest(request)
+  const { results } = await db
+    .prepare(`${SELECT_POST} WHERE p.is_hidden = 0 ORDER BY p.created_at DESC, p.id DESC LIMIT ?`)
+    .bind(recentCutoff(), voterId, voterId, MAX_POSTS)
+    .all()
+  return json({ posts: (results || []).map(rowToPost) })
+}
+
+async function createPost(request, db) {
+  if (!isSameOrigin(request)) {
+    return json({ error: 'This request must come from the Curebox page.' }, 403)
+  }
+  const parsed = await readJson(request)
+  if (parsed.error) return json({ error: parsed.error }, parsed.status)
+
+  const { body } = parsed
+  let kind = typeof body.kind === 'string' ? body.kind.trim().toLowerCase() : ''
+  if (kind === 'app') kind = 'idea' // Old clients and bookmarks.
+  const title = cleanLine(body.title)
+  const description = cleanParagraph(body.description)
+  const country = cleanLine(body.country)
+
+  if (!KINDS.has(kind)) {
+    return json({ error: 'Choose an inbox: a problem or an idea.' }, 400)
+  }
+  if (charLength(title) < 5 || charLength(title) > 100) {
+    return json({ error: 'Add a title with 5 to 100 characters.' }, 400)
+  }
+  if (charLength(description) < 15 || charLength(description) > 800) {
+    return json({ error: 'Add a description with 15 to 800 characters.' }, 400)
+  }
+  if (charLength(country) > 60) {
+    return json({ error: 'Keep the place name under 60 characters.' }, 400)
+  }
+  if (hasProfanity(title) || hasProfanity(description) || hasProfanity(country)) {
+    return json({ error: 'Please remove rude words and try again.' }, 400)
+  }
+
+  let fixFor = kind === 'idea' ? cleanLine(body.fixFor) : ''
+  if (fixFor) {
+    if (!ID_RE.test(fixFor)) {
+      return json({ error: 'Choose a problem from the list.' }, 400)
+    }
+    const target = await db
+      .prepare('SELECT id, kind, is_hidden FROM posts WHERE id = ?')
+      .bind(fixFor)
+      .first()
+    if (!target || target.kind !== 'problem' || target.is_hidden) {
+      return json({ error: 'That problem is no longer in the box.' }, 400)
+    }
+  }
+
+  const id = crypto.randomUUID()
+  const createdAt = new Date().toISOString()
+  await db
+    .prepare(`
+      INSERT INTO posts (id, kind, title, description, country, is_sample, fix_for, created_at)
+      VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+    `)
+    .bind(id, kind, title, description, country, fixFor, createdAt)
+    .run()
+
+  const post = await getPost(db, id, '')
+  return json({ post }, 201)
+}
+
+async function ratePost(request, db, postId) {
+  if (!isSameOrigin(request)) {
+    return json({ error: 'This request must come from the Curebox page.' }, 403)
+  }
+  const voterId = voterFromRequest(request)
+  if (!voterId) {
+    return json({ error: 'A valid browser ID is required to rate.' }, 400)
+  }
+  const parsed = await readJson(request)
+  if (parsed.error) return json({ error: parsed.error }, parsed.status)
+
+  const post = await db
+    .prepare('SELECT id, kind, is_hidden FROM posts WHERE id = ?')
+    .bind(postId)
+    .first()
+  if (!post || post.is_hidden) return json({ error: 'This post no longer exists.' }, 404)
+
+  const isProblem = post.kind === 'problem'
+  const value = parsed.body.value
+  const isRemoval = value === null
+  const validValue =
+    isRemoval || (isProblem ? Number.isInteger(value) && value >= 1 && value <= 5 : value === 0 || value === 1)
+
+  if (!validValue) {
+    return json(
+      {
+        error: isProblem
+          ? 'Choose a severity from 1 to 5.'
+          : 'For an idea, send 1 for good idea, 0 for not for me, or null to remove your vote.',
+      },
+      400
+    )
+  }
+
+  const now = new Date().toISOString()
+  const statements = []
+
+  if (isRemoval) {
+    statements.push(
+      db.prepare('DELETE FROM ratings WHERE post_id = ? AND voter_id = ?').bind(postId, voterId)
+    )
+  } else {
+    statements.push(
+      db
+        .prepare(`
+          INSERT INTO ratings (post_id, voter_id, value, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(post_id, voter_id) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+        `)
+        .bind(postId, voterId, value, now, now)
+    )
+  }
+
+  if (isProblem) {
+    statements.push(
+      db
+        .prepare(`
+          UPDATE posts SET
+            severity_sum = (SELECT COALESCE(SUM(value), 0) FROM ratings WHERE post_id = ?),
+            severity_count = (SELECT COUNT(*) FROM ratings WHERE post_id = ?),
+            good_count = 0,
+            not_good_count = 0
+          WHERE id = ?
+        `)
+        .bind(postId, postId, postId)
+    )
+  } else {
+    statements.push(
+      db
+        .prepare(`
+          UPDATE posts SET
+            good_count = (SELECT COUNT(*) FROM ratings WHERE post_id = ? AND value = 1),
+            not_good_count = (SELECT COUNT(*) FROM ratings WHERE post_id = ? AND value = 0),
+            severity_sum = 0,
+            severity_count = 0
+          WHERE id = ?
+        `)
+        .bind(postId, postId, postId)
+    )
+  }
+
+  await db.batch(statements)
+  const updated = await getPost(db, postId, voterId)
+  return json({ post: updated })
+}
+
+async function meTooPost(request, db, postId) {
+  if (!isSameOrigin(request)) {
+    return json({ error: 'This request must come from the Curebox page.' }, 403)
+  }
+  const voterId = voterFromRequest(request)
+  if (!voterId) {
+    return json({ error: 'A valid browser ID is required.' }, 400)
+  }
+  const parsed = await readJson(request)
+  if (parsed.error) return json({ error: parsed.error }, parsed.status)
+
+  const post = await db
+    .prepare('SELECT id, kind, is_hidden FROM posts WHERE id = ?')
+    .bind(postId)
+    .first()
+  if (!post || post.is_hidden) return json({ error: 'This post no longer exists.' }, 404)
+  if (post.kind !== 'problem') {
+    return json({ error: 'Me too is only for problems.' }, 400)
+  }
+
+  const value = parsed.body.value
+  if (typeof value !== 'boolean') {
+    return json({ error: 'Send true to add a me too, or false to remove it.' }, 400)
+  }
+
+  if (value) {
+    await db
+      .prepare('INSERT OR IGNORE INTO me_toos (post_id, voter_id, created_at) VALUES (?, ?, ?)')
+      .bind(postId, voterId, new Date().toISOString())
+      .run()
+  } else {
+    await db
+      .prepare('DELETE FROM me_toos WHERE post_id = ? AND voter_id = ?')
+      .bind(postId, voterId)
+      .run()
+  }
+
+  const updated = await getPost(db, postId, voterId)
+  return json({ post: updated })
+}
+
+async function reportPost(request, db, postId) {
+  if (!isSameOrigin(request)) {
+    return json({ error: 'This request must come from the Curebox page.' }, 403)
+  }
+  const voterId = voterFromRequest(request)
+  if (!voterId) {
+    return json({ error: 'A valid browser ID is required to report.' }, 400)
+  }
+
+  const post = await db.prepare('SELECT id, is_hidden FROM posts WHERE id = ?').bind(postId).first()
+  if (!post) return json({ error: 'This post no longer exists.' }, 404)
+  if (post.is_hidden) return json({ reported: true, hidden: true })
+
+  await db
+    .prepare('INSERT OR IGNORE INTO reports (post_id, voter_id, created_at) VALUES (?, ?, ?)')
+    .bind(postId, voterId, new Date().toISOString())
+    .run()
+  const countRow = await db
+    .prepare('SELECT COUNT(*) AS total FROM reports WHERE post_id = ?')
+    .bind(postId)
+    .first()
+  const hidden = Number(countRow && countRow.total) >= REPORT_HIDE_THRESHOLD
+  if (hidden) {
+    await db.prepare('UPDATE posts SET is_hidden = 1 WHERE id = ?').bind(postId).run()
+  }
+  return json({ reported: true, hidden })
+}
+
+async function serveAsset(request, env) {
+  if (!env.ASSETS) return new Response('Not found', { status: 404 })
+  return env.ASSETS.fetch(request)
+}
+
+// ---------- Entry point ----------
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+    if (!url.pathname.startsWith('/api/')) {
+      return serveAsset(request, env)
+    }
+
+    if (!env.DB) {
+      return json({ error: 'The inbox database is not ready yet. Please try again soon.' }, 503)
+    }
+
+    try {
+      await ensureSchema(env.DB)
+
+      if (url.pathname === '/api/posts') {
+        if (request.method === 'GET') return await listPosts(request, env.DB)
+        if (request.method === 'POST') return await createPost(request, env.DB)
+        return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET, POST' })
+      }
+
+      const rateMatch = url.pathname.match(/^\/api\/posts\/([^/]+)\/rate$/)
+      if (rateMatch) {
+        if (!ID_RE.test(rateMatch[1])) return json({ error: 'Not found.' }, 404)
+        if (request.method !== 'POST') {
+          return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' })
+        }
+        return await ratePost(request, env.DB, rateMatch[1])
+      }
+
+      const meTooMatch = url.pathname.match(/^\/api\/posts\/([^/]+)\/metoo$/)
+      if (meTooMatch) {
+        if (!ID_RE.test(meTooMatch[1])) return json({ error: 'Not found.' }, 404)
+        if (request.method !== 'POST') {
+          return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' })
+        }
+        return await meTooPost(request, env.DB, meTooMatch[1])
+      }
+
+      const reportMatch = url.pathname.match(/^\/api\/posts\/([^/]+)\/report$/)
+      if (reportMatch) {
+        if (!ID_RE.test(reportMatch[1])) return json({ error: 'Not found.' }, 404)
+        if (request.method !== 'POST') {
+          return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' })
+        }
+        return await reportPost(request, env.DB, reportMatch[1])
+      }
+
+      return json({ error: 'Not found.' }, 404)
+    } catch (error) {
+      console.error('Curebox API error:', error && error.stack ? error.stack : error)
+      return json({ error: 'Something went wrong on our side. Please try again.' }, 500)
+    }
+  },
+}

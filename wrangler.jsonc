@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "common-inbox-local",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-11",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "common-inbox-preview",
+      "database_id": "dbefe102-87d4-4ff7-8dbc-4af67480474c"
+    }
+  ]
+}
