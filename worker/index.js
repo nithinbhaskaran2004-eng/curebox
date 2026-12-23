@@ -8,6 +8,13 @@ const MAX_BODY_CHARS = 12_000
 const MAX_POSTS = 500
 const TRENDING_DAYS = 7
 const REPORT_HIDE_THRESHOLD = 3
+const RATE_LIMITS = {
+  create: { limit: 10, windowMs: 15 * 60_000 },
+  vote: { limit: 150, windowMs: 60_000 },
+  report: { limit: 20, windowMs: 10 * 60_000 },
+  delete: { limit: 30, windowMs: 10 * 60_000 },
+}
+const RATE_LIMIT_CLEANUP_CHANCE = 0.02
 const PROFANITY = [
   'asshole',
   'arsehole',
@@ -147,6 +154,13 @@ async function initSchema(db) {
         PRIMARY KEY (post_id, voter_id)
       )
     `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS rate_limits (
+        bucket TEXT PRIMARY KEY,
+        window_start INTEGER NOT NULL,
+        count INTEGER NOT NULL
+      )
+    `),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_ratings_post ON ratings(post_id)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_ratings_recent ON ratings(post_id, updated_at)'),
@@ -171,6 +185,7 @@ async function initSchema(db) {
     ['not_good_count', 'INTEGER NOT NULL DEFAULT 0'],
     ['fix_for', "TEXT NOT NULL DEFAULT ''"],
     ['is_hidden', 'INTEGER NOT NULL DEFAULT 0'],
+    ['owner_id', "TEXT NOT NULL DEFAULT ''"],
   ]
   for (const [name, definition] of upgrades) {
     if (columns.has(name)) continue
@@ -192,6 +207,8 @@ function json(data, status = 200, extraHeaders = {}) {
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'strict-origin-when-cross-origin',
       ...extraHeaders,
     },
   })
@@ -234,6 +251,57 @@ async function readJson(request) {
     return { error: 'Request body must be a JSON object.', status: 400 }
   }
   return { body }
+}
+
+function clientKey(request) {
+  const ip =
+    request.headers.get('cf-connecting-ip') ||
+    (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() ||
+    'unknown'
+  return ip.slice(0, 64)
+}
+
+async function checkRateLimit(request, db, action) {
+  const { limit, windowMs } = RATE_LIMITS[action]
+  const now = Date.now()
+  const cutoff = now - windowMs
+  const bucket = `${action}:${clientKey(request)}`
+
+  const row = await db
+    .prepare(
+      `
+        INSERT INTO rate_limits (bucket, window_start, count)
+        VALUES (?, ?, 1)
+        ON CONFLICT(bucket) DO UPDATE SET
+          count = CASE WHEN rate_limits.window_start <= ? THEN 1 ELSE rate_limits.count + 1 END,
+          window_start = CASE WHEN rate_limits.window_start <= ? THEN ? ELSE rate_limits.window_start END
+        RETURNING count, window_start
+      `
+    )
+    .bind(bucket, now, cutoff, cutoff, now)
+    .first()
+
+  if (Math.random() < RATE_LIMIT_CLEANUP_CHANCE) {
+    await db
+      .prepare('DELETE FROM rate_limits WHERE window_start < ?')
+      .bind(now - 86_400_000)
+      .run()
+  }
+
+  const count = Number(row && row.count) || 0
+  if (count > limit) {
+    const resetAt = Number(row && row.window_start) + windowMs
+    return { allowed: false, retryAfter: Math.max(1, Math.ceil((resetAt - now) / 1000)) }
+  }
+  return { allowed: true }
+}
+
+function tooManyRequests(retryAfter) {
+  return json(
+    { error: 'Too many requests. Please wait a moment and try again.' },
+    429,
+    { 'Retry-After': String(Math.max(1, Math.ceil(retryAfter))) }
+  )
 }
 
 function charLength(value) {
@@ -284,7 +352,7 @@ function hasProfanity(...parts) {
   return PROFANITY.some((word) => new RegExp(`(^|[^a-z])${word}([^a-z]|$)`).test(text))
 }
 
-function rowToPost(row) {
+function rowToPost(row, voterId = '') {
   const isProblem = row.kind === 'problem'
   const severityPercent =
     isProblem && row.severity_count > 0
@@ -317,6 +385,7 @@ function rowToPost(row) {
     userMeToo: Boolean(row.user_me_too),
     recentVotes: Number(row.recent_votes) || 0,
     userRating: row.user_rating ?? null,
+    isOwner: Boolean(row.owner_id && voterId && row.owner_id === voterId),
   }
 }
 
@@ -354,7 +423,7 @@ async function getPost(db, id, voterId) {
     .prepare(`${SELECT_POST} WHERE p.is_hidden = 0 AND p.id = ?`)
     .bind(recentCutoff(), voterId, voterId, id)
     .first()
-  return row ? rowToPost(row) : null
+  return row ? rowToPost(row, voterId) : null
 }
 
 // ---------- Route handlers ----------
@@ -365,13 +434,15 @@ async function listPosts(request, db) {
     .prepare(`${SELECT_POST} WHERE p.is_hidden = 0 ORDER BY p.created_at DESC, p.id DESC LIMIT ?`)
     .bind(recentCutoff(), voterId, voterId, MAX_POSTS)
     .all()
-  return json({ posts: (results || []).map(rowToPost) })
+  return json({ posts: (results || []).map((row) => rowToPost(row, voterId)) })
 }
 
 async function createPost(request, db) {
   if (!isSameOrigin(request)) {
     return json({ error: 'This request must come from the Curebox page.' }, 403)
   }
+  const createLimit = await checkRateLimit(request, db, 'create')
+  if (!createLimit.allowed) return tooManyRequests(createLimit.retryAfter)
   const parsed = await readJson(request)
   if (parsed.error) return json({ error: parsed.error }, parsed.status)
 
@@ -412,17 +483,18 @@ async function createPost(request, db) {
     }
   }
 
+  const voterId = voterFromRequest(request)
   const id = crypto.randomUUID()
   const createdAt = new Date().toISOString()
   await db
     .prepare(`
-      INSERT INTO posts (id, kind, title, description, country, is_sample, fix_for, created_at)
-      VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+      INSERT INTO posts (id, kind, title, description, country, is_sample, fix_for, owner_id, created_at)
+      VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)
     `)
-    .bind(id, kind, title, description, country, fixFor, createdAt)
+    .bind(id, kind, title, description, country, fixFor, voterId, createdAt)
     .run()
 
-  const post = await getPost(db, id, '')
+  const post = await getPost(db, id, voterId)
   return json({ post }, 201)
 }
 
@@ -430,6 +502,8 @@ async function ratePost(request, db, postId) {
   if (!isSameOrigin(request)) {
     return json({ error: 'This request must come from the Curebox page.' }, 403)
   }
+  const voteLimit = await checkRateLimit(request, db, 'vote')
+  if (!voteLimit.allowed) return tooManyRequests(voteLimit.retryAfter)
   const voterId = voterFromRequest(request)
   if (!voterId) {
     return json({ error: 'A valid browser ID is required to rate.' }, 400)
@@ -518,6 +592,8 @@ async function meTooPost(request, db, postId) {
   if (!isSameOrigin(request)) {
     return json({ error: 'This request must come from the Curebox page.' }, 403)
   }
+  const voteLimit = await checkRateLimit(request, db, 'vote')
+  if (!voteLimit.allowed) return tooManyRequests(voteLimit.retryAfter)
   const voterId = voterFromRequest(request)
   if (!voterId) {
     return json({ error: 'A valid browser ID is required.' }, 400)
@@ -559,6 +635,8 @@ async function reportPost(request, db, postId) {
   if (!isSameOrigin(request)) {
     return json({ error: 'This request must come from the Curebox page.' }, 403)
   }
+  const reportLimit = await checkRateLimit(request, db, 'report')
+  if (!reportLimit.allowed) return tooManyRequests(reportLimit.retryAfter)
   const voterId = voterFromRequest(request)
   if (!voterId) {
     return json({ error: 'A valid browser ID is required to report.' }, 400)
@@ -581,6 +659,33 @@ async function reportPost(request, db, postId) {
     await db.prepare('UPDATE posts SET is_hidden = 1 WHERE id = ?').bind(postId).run()
   }
   return json({ reported: true, hidden })
+}
+
+async function deletePost(request, db, postId) {
+  if (!isSameOrigin(request)) {
+    return json({ error: 'This request must come from the Curebox page.' }, 403)
+  }
+  const deleteLimit = await checkRateLimit(request, db, 'delete')
+  if (!deleteLimit.allowed) return tooManyRequests(deleteLimit.retryAfter)
+  const voterId = voterFromRequest(request)
+  if (!voterId) {
+    return json({ error: 'A valid browser ID is required to delete a post.' }, 400)
+  }
+
+  const post = await db.prepare('SELECT id, owner_id FROM posts WHERE id = ?').bind(postId).first()
+  if (!post) return json({ error: 'This post no longer exists.' }, 404)
+  if (!post.owner_id || post.owner_id !== voterId) {
+    return json({ error: 'You can only delete posts added from this browser.' }, 403)
+  }
+
+  await db.batch([
+    db.prepare('DELETE FROM ratings WHERE post_id = ?').bind(postId),
+    db.prepare('DELETE FROM me_toos WHERE post_id = ?').bind(postId),
+    db.prepare('DELETE FROM reports WHERE post_id = ?').bind(postId),
+    db.prepare("UPDATE posts SET fix_for = '' WHERE fix_for = ?").bind(postId),
+    db.prepare('DELETE FROM posts WHERE id = ? AND owner_id = ?').bind(postId, voterId),
+  ])
+  return json({ deleted: true, id: postId })
 }
 
 async function serveAsset(request, env) {
@@ -608,6 +713,15 @@ export default {
         if (request.method === 'GET') return await listPosts(request, env.DB)
         if (request.method === 'POST') return await createPost(request, env.DB)
         return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET, POST' })
+      }
+
+      const postMatch = url.pathname.match(/^\/api\/posts\/([^/]+)$/)
+      if (postMatch) {
+        if (!ID_RE.test(postMatch[1])) return json({ error: 'Not found.' }, 404)
+        if (request.method !== 'DELETE') {
+          return json({ error: 'Method not allowed.' }, 405, { Allow: 'DELETE' })
+        }
+        return await deletePost(request, env.DB, postMatch[1])
       }
 
       const rateMatch = url.pathname.match(/^\/api\/posts\/([^/]+)\/rate$/)

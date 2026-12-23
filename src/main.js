@@ -21,18 +21,28 @@ const SORT_VALUES = new Set(['new', 'top', 'rated'])
 const FILTER_VALUES = new Set(['all', 'high', 'mid', 'low', 'unrated'])
 const VOTER_KEY = 'common-inbox-voter-v1'
 const VOTER_RE = /^[A-Za-z0-9-]{16,64}$/
+const POST_ID_RE = /^[A-Za-z0-9-]{1,64}$/
 const THEME_KEY = 'curebox-theme'
+const REPORTED_KEY = 'curebox-reported-v1'
+const MAX_SAVED_REPORTS = 300
+const FIX_EXPAND_LIMIT = 2
+
+function freshView() {
+  return { sort: 'new', ratingFilter: 'all', query: '' }
+}
 
 const state = {
   posts: [],
   activeKind: 'problem',
-  sort: 'new',
-  ratingFilter: 'all',
-  query: '',
+  views: { problem: freshView(), idea: freshView() },
   reported: new Set(),
+  expandedFixes: new Set(),
   loading: true,
   error: null,
 }
+
+// The post currently highlighted from the URL (?post=…).
+let linkedPostId = ''
 
 const $ = (selector, root = document) => root.querySelector(selector)
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector))
@@ -45,6 +55,7 @@ const retryBtn = $('#retry-btn')
 const emptyState = $('#empty-state')
 const emptyTitle = $('#empty-title')
 const emptyText = $('#empty-text')
+const emptyClearBtn = $('#empty-clear-btn')
 const feedSummary = $('#feed-summary')
 const inboxTitle = $('#inbox-title')
 const sortSelect = $('#sort-select')
@@ -66,8 +77,10 @@ const composeSubmit = $('#compose-submit')
 const fixField = $('#fix-field')
 const fixSelect = $('#post-fix-for')
 const formError = $('#form-error')
+const draftHint = $('#draft-hint')
 const titleInput = $('#post-title')
 const descriptionInput = $('#post-description')
+const countryInput = $('#post-country')
 const titleCount = $('#title-count')
 const descriptionCount = $('#description-count')
 const toast = $('#toast')
@@ -75,6 +88,10 @@ const srAnnouncer = $('#sr-announcer')
 
 const numberFormat = new Intl.NumberFormat('en-US')
 const formatNumber = (value) => numberFormat.format(Number(value) || 0)
+
+function currentView() {
+  return state.views[state.activeKind]
+}
 
 // ---------- Browser identity (no account needed) ----------
 
@@ -102,6 +119,66 @@ function getVoterId() {
 
 const voterId = getVoterId()
 
+function loadReported() {
+  let ids = []
+  try {
+    const raw = window.localStorage.getItem(REPORTED_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    if (Array.isArray(parsed)) {
+      ids = parsed.filter((id) => typeof id === 'string' && POST_ID_RE.test(id))
+    }
+  } catch {
+    ids = []
+  }
+  state.reported = new Set(ids.slice(-MAX_SAVED_REPORTS))
+}
+
+function saveReported() {
+  try {
+    window.localStorage.setItem(
+      REPORTED_KEY,
+      JSON.stringify(Array.from(state.reported).slice(-MAX_SAVED_REPORTS))
+    )
+  } catch {
+    // Remembering reports is a convenience; the app still works without storage.
+  }
+}
+
+// ---------- Shareable URLs ----------
+
+function writeUrl() {
+  const params = new URLSearchParams()
+  const view = currentView()
+  if (state.activeKind !== 'problem') params.set('kind', state.activeKind)
+  if (view.sort !== 'new') params.set('sort', view.sort)
+  if (view.ratingFilter !== 'all') params.set('rating', view.ratingFilter)
+  const query = view.query.trim()
+  if (query) params.set('q', query)
+  if (linkedPostId) params.set('post', linkedPostId)
+  const search = params.toString()
+  const next = `${location.pathname}${search ? `?${search}` : ''}${location.hash}`
+  if (`${location.pathname}${location.search}${location.hash}` !== next) {
+    window.history.replaceState(window.history.state, '', next)
+  }
+}
+
+function readUrl() {
+  const params = new URLSearchParams(location.search)
+  const kind = params.get('kind')
+  state.activeKind = KINDS[kind] ? kind : 'problem'
+  state.views = { problem: freshView(), idea: freshView() }
+
+  const view = currentView()
+  const sort = params.get('sort')
+  if (SORT_VALUES.has(sort)) view.sort = sort
+  const rating = params.get('rating')
+  if (FILTER_VALUES.has(rating)) view.ratingFilter = rating
+  view.query = (params.get('q') || '').slice(0, 200)
+
+  const post = params.get('post')
+  linkedPostId = post && POST_ID_RE.test(post) ? post : ''
+}
+
 // ---------- Shared calculations ----------
 
 function ratingPercent(post) {
@@ -124,7 +201,7 @@ function byNewest(a, b) {
 
 function matchesRatingFilter(post) {
   const percent = ratingPercent(post)
-  switch (state.ratingFilter) {
+  switch (currentView().ratingFilter) {
     case 'unrated':
       return percent === null || percent === undefined
     case 'high':
@@ -139,7 +216,7 @@ function matchesRatingFilter(post) {
 }
 
 function matchesQuery(post) {
-  const query = state.query.trim().toLowerCase()
+  const query = currentView().query.trim().toLowerCase()
   if (!query) return true
   return [post.title, post.description, post.country].some((part) =>
     String(part || '').toLowerCase().includes(query)
@@ -150,11 +227,12 @@ function getVisiblePosts() {
   const posts = state.posts.filter(
     (post) => post.kind === state.activeKind && matchesRatingFilter(post) && matchesQuery(post)
   )
+  const sort = currentView().sort
   return posts.sort((a, b) => {
-    if (state.sort === 'top') {
+    if (sort === 'top') {
       return ratingValue(b) - ratingValue(a) || totalVotes(b) - totalVotes(a) || byNewest(a, b)
     }
-    if (state.sort === 'rated') {
+    if (sort === 'rated') {
       return totalVotes(b) - totalVotes(a) || ratingValue(b) - ratingValue(a) || byNewest(a, b)
     }
     return byNewest(a, b)
@@ -174,6 +252,13 @@ function getTrending(kind) {
     .slice(0, 3)
 }
 
+function postLink(post) {
+  const params = new URLSearchParams()
+  if (post.kind !== 'problem') params.set('kind', post.kind)
+  params.set('post', post.id)
+  return `${location.origin}${location.pathname}?${params.toString()}`
+}
+
 // ---------- API ----------
 
 async function requestJson(url, options = {}) {
@@ -190,8 +275,14 @@ async function requestJson(url, options = {}) {
     // Non-JSON replies fall through to the status check below.
   }
   if (!response.ok) {
-    const message =
+    let message =
       data && typeof data.error === 'string' ? data.error : 'Something went wrong. Please try again.'
+    if (response.status === 429) {
+      const retryAfter = Math.ceil(Number(response.headers.get('retry-after')))
+      if (Number.isFinite(retryAfter) && retryAfter > 0) {
+        message = `Too many requests. Try again in ${retryAfter} second${retryAfter === 1 ? '' : 's'}.`
+      }
+    }
     throw new Error(message)
   }
   if (data === null) throw new Error('The server sent an unexpected reply. Please try again.')
@@ -216,6 +307,17 @@ async function loadPosts() {
   } finally {
     state.loading = false
     renderFeed()
+
+    if (!state.error && linkedPostId) {
+      const target = state.posts.find((post) => post.id === linkedPostId)
+      if (target) {
+        openPost(target, { initial: true })
+      } else {
+        // The post was removed or hidden since the link was shared.
+        linkedPostId = ''
+        writeUrl()
+      }
+    }
   }
 }
 
@@ -332,6 +434,8 @@ async function toggleMeToo(post) {
 
 async function reportPostCard(post, button) {
   if (button.disabled) return
+  const card = findCard(post.id)
+  const hadFocus = Boolean(card && card.contains(document.activeElement))
   button.disabled = true
 
   try {
@@ -340,10 +444,17 @@ async function reportPostCard(post, button) {
       headers: { Accept: 'application/json', 'X-Voter-Id': voterId },
     })
     state.reported.add(post.id)
+    saveReported()
 
     if (data.hidden) {
       state.posts = state.posts.filter((item) => item.id !== post.id)
+      state.expandedFixes.delete(post.id)
+      if (linkedPostId === post.id) {
+        linkedPostId = ''
+        writeUrl()
+      }
       renderFeed()
+      if (hadFocus) focusAfterRemoval()
       const message = 'Thanks. We hid this post for review.'
       showToast(message)
       srAnnouncer.textContent = message
@@ -351,20 +462,146 @@ async function reportPostCard(post, button) {
     }
 
     renderFeed()
+    const newCard = findCard(post.id)
+    if (hadFocus && newCard) {
+      const target = $('.link-btn', newCard) || newCard
+      target.focus({ preventScroll: true })
+    }
     const message = 'Thanks. We will take a look.'
     showToast(message)
     srAnnouncer.textContent = message
   } catch (error) {
     button.disabled = false
+    resetConfirm(button)
     const message = error instanceof Error ? error.message : 'Could not send the report. Try again.'
     showToast(message)
     srAnnouncer.textContent = message
   }
 }
 
+async function deletePostCard(post, button) {
+  if (button.disabled) return
+  const card = findCard(post.id)
+  const hadFocus = Boolean(card && card.contains(document.activeElement))
+  button.disabled = true
+
+  try {
+    const data = await requestJson(`/api/posts/${encodeURIComponent(post.id)}`, {
+      method: 'DELETE',
+      headers: { Accept: 'application/json', 'X-Voter-Id': voterId },
+    })
+    if (!data.deleted) throw new Error('The inbox sent an unexpected reply. Please try again.')
+
+    state.posts = state.posts
+      .filter((item) => item.id !== post.id)
+      .map((item) => (item.fixFor === post.id ? { ...item, fixFor: '' } : item))
+    state.expandedFixes.delete(post.id)
+    if (state.reported.delete(post.id)) saveReported()
+    if (linkedPostId === post.id) {
+      linkedPostId = ''
+      writeUrl()
+    }
+    renderFeed()
+    if (hadFocus) focusAfterRemoval()
+
+    const message = 'Deleted. It is out of the box.'
+    showToast(message)
+    srAnnouncer.textContent = message
+  } catch (error) {
+    button.disabled = false
+    resetConfirm(button)
+    const message = error instanceof Error ? error.message : 'Could not delete this post. Try again.'
+    showToast(message)
+    srAnnouncer.textContent = message
+  }
+}
+
+async function copyPostLink(post, button) {
+  const url = postLink(post)
+  let copied = false
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(url)
+      copied = true
+    }
+  } catch {
+    copied = false
+  }
+  if (!copied) {
+    try {
+      const helper = document.createElement('textarea')
+      helper.value = url
+      helper.setAttribute('readonly', '')
+      helper.className = 'copy-helper'
+      helper.setAttribute('aria-hidden', 'true')
+      document.body.appendChild(helper)
+      helper.select()
+      copied = document.execCommand('copy')
+      helper.remove()
+    } catch {
+      copied = false
+    }
+  }
+
+  if (copied) {
+    const message = 'Link copied. Share it anywhere.'
+    showToast(message)
+    srAnnouncer.textContent = message
+    const labelEl = $('.link-label', button)
+    if (labelEl) labelEl.textContent = 'Copied'
+    button.classList.add('is-copied')
+    window.setTimeout(() => {
+      button.classList.remove('is-copied')
+      if (labelEl && labelEl.isConnected) labelEl.textContent = 'Link'
+    }, 1600)
+  } else {
+    window.prompt('Copy this link:', url)
+  }
+}
+
+// ---------- Two-step confirmation for report and delete ----------
+
+const confirmTimers = new WeakMap()
+
+function setButtonFace(button, label, aria) {
+  const labelEl = $('.report-label, .delete-label', button)
+  if (labelEl && label) labelEl.textContent = label
+  if (aria) button.setAttribute('aria-label', aria)
+}
+
+function resetConfirm(button) {
+  const timer = confirmTimers.get(button)
+  if (timer) window.clearTimeout(timer)
+  confirmTimers.delete(button)
+  delete button.dataset.confirm
+  button.classList.remove('is-confirming')
+  setButtonFace(button, button.dataset.idleLabel, button.dataset.idleAria)
+}
+
+function confirmClick(button, run) {
+  if (button.dataset.confirm === '1') {
+    const timer = confirmTimers.get(button)
+    if (timer) window.clearTimeout(timer)
+    confirmTimers.delete(button)
+    delete button.dataset.confirm
+    button.classList.remove('is-confirming')
+    run()
+    return
+  }
+  button.dataset.confirm = '1'
+  button.classList.add('is-confirming')
+  setButtonFace(button, button.dataset.confirmLabel, button.dataset.confirmAria)
+  srAnnouncer.textContent = 'Click again to confirm.'
+  const timer = window.setTimeout(() => resetConfirm(button), 4000)
+  confirmTimers.set(button, timer)
+}
+
+// ---------- Compose form ----------
+
 async function handleComposeSubmit(event) {
   event.preventDefault()
   hideFormError()
+  hideDraftHint()
 
   if (!composeForm.checkValidity()) {
     composeForm.reportValidity()
@@ -384,7 +621,11 @@ async function handleComposeSubmit(event) {
   try {
     const data = await requestJson('/api/posts', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-Voter-Id': voterId,
+      },
       body: JSON.stringify(payload),
     })
     if (!data.post) throw new Error('The inbox sent an unexpected reply. Please try again.')
@@ -392,18 +633,18 @@ async function handleComposeSubmit(event) {
     const post = data.post
     state.posts = [post, ...state.posts.filter((item) => item.id !== post.id)]
     state.activeKind = KINDS[post.kind] ? post.kind : 'problem'
-    state.sort = 'new'
-    state.ratingFilter = 'all'
-    state.query = ''
-    sortSelect.value = 'new'
-    ratingFilterSelect.value = 'all'
-    searchInput.value = ''
+    const view = currentView()
+    view.sort = 'new'
+    view.ratingFilter = 'all'
+    view.query = ''
+    linkedPostId = post.id
     composeForm.reset()
     populateFixOptions('')
     syncFixField()
     syncCounters()
     composeDialog.close()
     renderFeed()
+    writeUrl()
 
     const message = `In the box! Added to ${KINDS[state.activeKind].label}.`
     showToast(message)
@@ -421,13 +662,23 @@ async function handleComposeSubmit(event) {
 
 // ---------- Rendering ----------
 
+function syncControls() {
+  const view = currentView()
+  if (sortSelect.value !== view.sort) sortSelect.value = view.sort
+  if (ratingFilterSelect.value !== view.ratingFilter) ratingFilterSelect.value = view.ratingFilter
+  if (searchInput.value !== view.query) searchInput.value = view.query
+  searchClear.hidden = view.query.trim().length === 0
+  const placeholder = state.activeKind === 'problem' ? 'Search problems…' : 'Search ideas…'
+  if (searchInput.placeholder !== placeholder) searchInput.placeholder = placeholder
+}
+
 function renderFeed() {
+  const view = currentView()
   for (const tab of inboxTabs) {
     tab.setAttribute('aria-pressed', String(tab.dataset.kind === state.activeKind))
   }
   inboxTitle.textContent = state.activeKind === 'problem' ? 'Problems inbox' : 'Ideas inbox'
-  searchInput.placeholder = state.activeKind === 'problem' ? 'Search problems…' : 'Search ideas…'
-  searchClear.hidden = state.query.trim().length === 0
+  syncControls()
   updateCounts()
   listEl.textContent = ''
   renderTrending()
@@ -465,8 +716,8 @@ function renderFeed() {
   const posts = getVisiblePosts()
   const total = state.posts.filter((post) => post.kind === state.activeKind).length
 
-  const query = state.query.trim()
-  const filtering = state.ratingFilter !== 'all'
+  const query = view.query.trim()
+  const filtering = view.ratingFilter !== 'all'
   if (!query && !filtering) {
     feedSummary.textContent =
       total === 0
@@ -475,7 +726,7 @@ function renderFeed() {
   } else {
     const parts = []
     if (query) parts.push(`Search: “${query}”`)
-    if (filtering) parts.push(FILTER_LABELS[state.ratingFilter])
+    if (filtering) parts.push(FILTER_LABELS[view.ratingFilter])
     feedSummary.textContent = `${formatNumber(posts.length)} of ${formatNumber(total)} ${
       total === 1 ? kindInfo.one : kindInfo.many
     } · ${parts.join(' · ')}`
@@ -484,6 +735,7 @@ function renderFeed() {
   if (posts.length === 0) {
     emptyState.hidden = false
     listEl.hidden = true
+    emptyClearBtn.hidden = !(query || filtering)
     if (total === 0) {
       emptyTitle.textContent = 'This box is empty'
       emptyText.textContent =
@@ -501,6 +753,7 @@ function renderFeed() {
 
   emptyState.hidden = true
   listEl.hidden = false
+  emptyClearBtn.hidden = true
 
   const fragment = document.createDocumentFragment()
   for (const post of posts) fragment.appendChild(buildPostCard(post))
@@ -515,6 +768,7 @@ function buildPostCard(post) {
 
   $('.badge-label', card).textContent = kindInfo.badge
   $('.sample-tag', card).hidden = !post.isSample
+  $('.owner-tag', card).hidden = !post.isOwner
   $('.post-title', card).textContent = post.title
   $('.post-body', card).textContent = post.description
   $('.place-text', card).textContent = post.country
@@ -619,16 +873,28 @@ function buildPostCard(post) {
     const fixes = state.posts
       .filter((item) => item.kind === 'idea' && item.fixFor === post.id)
       .sort(byNewest)
-    for (const fix of fixes.slice(0, 2)) {
-      fixList.appendChild(
-        makeFixChip('Fix', fix.title, fix.id, `Open fix idea: ${fix.title}`)
-      )
+    const expanded = state.expandedFixes.has(post.id)
+    const visibleFixes = expanded ? fixes : fixes.slice(0, FIX_EXPAND_LIMIT)
+    for (const fix of visibleFixes) {
+      fixList.appendChild(makeFixChip('Fix', fix.title, fix.id, `Open fix idea: ${fix.title}`))
     }
-    if (fixes.length > 2) {
-      const nextFix = fixes[2]
-      fixList.appendChild(
-        makeFixChip('More', `${fixes.length - 2} more fixes`, nextFix.id, `See ${fixes.length - 2} more fixes`)
-      )
+    if (fixes.length > FIX_EXPAND_LIMIT) {
+      const hiddenCount = fixes.length - FIX_EXPAND_LIMIT
+      if (expanded) {
+        fixList.appendChild(
+          makeFixChip('Less', 'Show fewer fixes', post.id, 'Show fewer fixes', 'collapse-fixes')
+        )
+      } else {
+        fixList.appendChild(
+          makeFixChip(
+            'More',
+            `${hiddenCount} more ${hiddenCount === 1 ? 'fix' : 'fixes'}`,
+            post.id,
+            `Show ${hiddenCount} more ${hiddenCount === 1 ? 'fix' : 'fixes'}`,
+            'expand-fixes'
+          )
+        )
+      }
     }
   } else {
     fixBtn.hidden = true
@@ -642,23 +908,45 @@ function buildPostCard(post) {
     }
   }
 
+  const linkBtn = $('.link-btn', card)
+  linkBtn.classList.remove('is-copied')
+  linkBtn.setAttribute('aria-label', `Copy link to this ${kindInfo.one}`)
+
   const reportBtn = $('.report-btn', card)
   const reported = state.reported.has(post.id)
+  resetConfirm(reportBtn)
+  reportBtn.hidden = Boolean(post.isOwner)
   reportBtn.disabled = reported
+  reportBtn.dataset.idleLabel = reported ? 'Reported' : 'Report'
+  reportBtn.dataset.confirmLabel = 'Really report?'
+  reportBtn.dataset.idleAria = reported ? 'You reported this post' : `Report this ${kindInfo.one}`
+  reportBtn.dataset.confirmAria = 'Click again to confirm the report'
   $('.report-label', reportBtn).textContent = reported ? 'Reported' : 'Report'
   reportBtn.setAttribute(
     'aria-label',
     reported ? 'You reported this post' : `Report this ${kindInfo.one}`
   )
 
+  const deleteBtn = $('.delete-btn', card)
+  resetConfirm(deleteBtn)
+  deleteBtn.hidden = !post.isOwner
+  deleteBtn.disabled = false
+  deleteBtn.dataset.idleLabel = 'Delete'
+  deleteBtn.dataset.confirmLabel = 'Really delete?'
+  deleteBtn.dataset.idleAria = `Delete this ${kindInfo.one}`
+  deleteBtn.dataset.confirmAria = 'Click again to confirm deleting this post'
+  $('.delete-label', deleteBtn).textContent = 'Delete'
+  deleteBtn.setAttribute('aria-label', `Delete this ${kindInfo.one}`)
+
   return card
 }
 
-function makeFixChip(tag, text, targetId, ariaLabel) {
+function makeFixChip(tag, text, targetId, ariaLabel, action = '') {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'fix-chip'
   button.dataset.targetId = targetId
+  if (action) button.dataset.action = action
   button.setAttribute('aria-label', ariaLabel)
   const tagEl = document.createElement('strong')
   tagEl.textContent = tag
@@ -748,19 +1036,23 @@ function renderTrendGroup(kind, listEl, emptyEl) {
 
 function openPost(post, options = {}) {
   state.activeKind = post.kind
-  state.query = ''
-  searchInput.value = ''
-  state.ratingFilter = 'all'
-  ratingFilterSelect.value = 'all'
-  if (options.top) {
-    state.sort = 'top'
-    sortSelect.value = 'top'
+  const view = currentView()
+  const visibleHere = matchesRatingFilter(post) && matchesQuery(post)
+  if (!options.initial || !visibleHere) {
+    view.query = ''
+    view.ratingFilter = 'all'
   }
+  if (options.top) view.sort = 'top'
+  linkedPostId = post.id
   renderFeed()
+  writeUrl()
 
   const card = findCard(post.id)
   if (!card) return
-  card.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+  card.scrollIntoView({
+    behavior: options.initial || prefersReducedMotion() ? 'auto' : 'smooth',
+    block: 'start',
+  })
   card.classList.add('is-picked')
   window.setTimeout(() => card.classList.remove('is-picked'), 1300)
   card.focus({ preventScroll: true })
@@ -771,8 +1063,44 @@ function findCard(id) {
 }
 
 function setCardBusy(card, busy) {
-  for (const button of $$('button', card)) button.disabled = busy
+  for (const button of $$('button', card)) {
+    if (busy) {
+      if (!button.disabled) {
+        button.dataset.busyDisabled = '1'
+        button.disabled = true
+      }
+    } else if (button.dataset.busyDisabled) {
+      delete button.dataset.busyDisabled
+      button.disabled = false
+    }
+  }
   card.setAttribute('aria-busy', String(busy))
+}
+
+function focusAfterRemoval() {
+  if (!listEl.hidden) {
+    const first = listEl.querySelector('.post')
+    if (first) {
+      first.focus({ preventScroll: true })
+      return
+    }
+  }
+  feedSummary.focus({ preventScroll: true })
+}
+
+function announceSummary(prefix = '') {
+  srAnnouncer.textContent = `${prefix}${feedSummary.textContent}`
+}
+
+function clearFilters() {
+  const view = currentView()
+  view.query = ''
+  view.ratingFilter = 'all'
+  linkedPostId = ''
+  renderFeed()
+  writeUrl()
+  searchInput.focus()
+  srAnnouncer.textContent = 'Search and filters cleared.'
 }
 
 // ---------- Sparks, counters and random picks ----------
@@ -830,11 +1158,12 @@ function surpriseMe(button) {
 
   const post = pool[Math.floor(Math.random() * pool.length)]
   state.activeKind = kind
-  state.ratingFilter = 'all'
-  state.query = ''
-  ratingFilterSelect.value = 'all'
-  searchInput.value = ''
+  const view = currentView()
+  view.ratingFilter = 'all'
+  view.query = ''
+  linkedPostId = post.id
   renderFeed()
+  writeUrl()
 
   const card = findCard(post.id)
   if (!card) return
@@ -922,6 +1251,7 @@ function syncFixField() {
 function openCompose(kind, options = {}) {
   composeForm.reset()
   hideFormError()
+  hideDraftHint()
   syncCounters()
   const chosen = KINDS[kind] ? kind : 'problem'
   const radio = composeForm.querySelector(`input[name="kind"][value="${chosen}"]`)
@@ -941,6 +1271,33 @@ function showFormError(message) {
 function hideFormError() {
   formError.hidden = true
   formError.textContent = ''
+}
+
+let draftHintTimer = 0
+
+function isComposeDirty() {
+  return Boolean(
+    titleInput.value.trim() || descriptionInput.value.trim() || countryInput.value.trim()
+  )
+}
+
+function hideDraftHint() {
+  window.clearTimeout(draftHintTimer)
+  draftHintTimer = 0
+  draftHint.hidden = true
+  composeDialog.classList.remove('nudge')
+}
+
+function showDraftHint() {
+  draftHint.hidden = false
+  window.clearTimeout(draftHintTimer)
+  draftHintTimer = window.setTimeout(() => {
+    draftHint.hidden = true
+  }, 5000)
+  composeDialog.classList.remove('nudge')
+  // Restart the small shake animation each time the hint is triggered.
+  void composeDialog.offsetWidth
+  composeDialog.classList.add('nudge')
 }
 
 function setComposeBusy(busy) {
@@ -993,20 +1350,29 @@ function bindEvents() {
       const kind = tab.dataset.kind
       if (!KINDS[kind] || state.activeKind === kind) return
       state.activeKind = kind
+      linkedPostId = ''
       renderFeed()
+      writeUrl()
+      announceSummary(`${KINDS[kind].label} inbox. `)
     })
   }
 
   sortSelect.addEventListener('change', () => {
-    state.sort = SORT_VALUES.has(sortSelect.value) ? sortSelect.value : 'new'
+    currentView().sort = SORT_VALUES.has(sortSelect.value) ? sortSelect.value : 'new'
+    linkedPostId = ''
     renderFeed()
+    writeUrl()
+    announceSummary()
   })
 
   ratingFilterSelect.addEventListener('change', () => {
-    state.ratingFilter = FILTER_VALUES.has(ratingFilterSelect.value)
+    currentView().ratingFilter = FILTER_VALUES.has(ratingFilterSelect.value)
       ? ratingFilterSelect.value
       : 'all'
+    linkedPostId = ''
     renderFeed()
+    writeUrl()
+    announceSummary()
   })
 
   for (const button of $$('[data-open-compose]')) {
@@ -1018,32 +1384,56 @@ function bindEvents() {
   }
 
   composeDialog.addEventListener('click', (event) => {
-    if (event.target === composeDialog) composeDialog.close()
+    if (event.target !== composeDialog) return
+    if (isComposeDirty()) {
+      showDraftHint()
+      return
+    }
+    composeDialog.close()
+  })
+
+  composeDialog.addEventListener('cancel', (event) => {
+    if (isComposeDirty()) {
+      event.preventDefault()
+      showDraftHint()
+    }
+  })
+
+  composeDialog.addEventListener('animationend', (event) => {
+    if (event.animationName === 'dialog-nudge') composeDialog.classList.remove('nudge')
   })
 
   composeDialog.addEventListener('close', () => {
     document.body.classList.remove('modal-open')
+    hideDraftHint()
   })
 
   composeForm.addEventListener('submit', handleComposeSubmit)
+  composeForm.addEventListener('input', hideDraftHint)
+  composeForm.addEventListener('change', hideDraftHint)
   retryBtn.addEventListener('click', loadPosts)
   shuffleBtn.addEventListener('click', () => surpriseMe(shuffleBtn))
   titleInput.addEventListener('input', syncCounters)
   descriptionInput.addEventListener('input', syncCounters)
+  emptyClearBtn.addEventListener('click', clearFilters)
 
   for (const radio of $$('input[name="kind"]', composeForm)) {
     radio.addEventListener('change', syncFixField)
   }
 
   searchInput.addEventListener('input', () => {
-    state.query = searchInput.value
+    currentView().query = searchInput.value
+    linkedPostId = ''
     renderFeed()
+    writeUrl()
   })
 
   searchClear.addEventListener('click', () => {
-    state.query = ''
+    currentView().query = ''
     searchInput.value = ''
+    linkedPostId = ''
     renderFeed()
+    writeUrl()
     searchInput.focus()
   })
 
@@ -1056,6 +1446,24 @@ function bindEvents() {
     if (!target || !listEl.contains(target)) return
 
     if (target.classList.contains('fix-chip')) {
+      const action = target.dataset.action
+      if (action === 'expand-fixes' || action === 'collapse-fixes') {
+        const problemId = target.dataset.targetId
+        const expanding = action === 'expand-fixes'
+        if (expanding) state.expandedFixes.add(problemId)
+        else state.expandedFixes.delete(problemId)
+        renderFeed()
+        const card = findCard(problemId)
+        const wantedAction = expanding ? 'collapse-fixes' : 'expand-fixes'
+        const focusTarget = card
+          ? Array.from(card.querySelectorAll('.fix-chip')).find(
+              (chip) => chip.dataset.action === wantedAction
+            )
+          : null
+        if (focusTarget) focusTarget.focus({ preventScroll: true })
+        else if (card) card.focus({ preventScroll: true })
+        return
+      }
       const linked = state.posts.find((item) => item.id === target.dataset.targetId)
       if (linked) openPost(linked)
       return
@@ -1076,8 +1484,12 @@ function bindEvents() {
       if (Number.isInteger(value)) ratePost(post, post.userRating === value ? null : value)
     } else if (target.classList.contains('metoo-btn')) {
       toggleMeToo(post)
+    } else if (target.classList.contains('link-btn')) {
+      copyPostLink(post, target)
     } else if (target.classList.contains('report-btn')) {
-      reportPostCard(post, target)
+      if (!target.disabled) confirmClick(target, () => reportPostCard(post, target))
+    } else if (target.classList.contains('delete-btn')) {
+      if (!target.disabled) confirmClick(target, () => deletePostCard(post, target))
     } else if (target.classList.contains('fix-btn')) {
       openCompose('idea', { fixFor: post.id })
     }
@@ -1089,10 +1501,16 @@ function bindEvents() {
     const post = state.posts.find((item) => item.id === target.dataset.id)
     if (post) openPost(post, { top: true })
   })
+
+  window.addEventListener('popstate', () => {
+    readUrl()
+    renderFeed()
+  })
 }
 
-sortSelect.value = state.sort
-ratingFilterSelect.value = state.ratingFilter
+readUrl()
+loadReported()
+syncControls()
 syncCounters()
 initTheme()
 bindEvents()

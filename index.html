@@ -4,17 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#e6f1fa" />
-    <script>
-      ;(function () {
-        try {
-          var saved = localStorage.getItem('curebox-theme')
-          var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
-          document.documentElement.dataset.theme = saved === 'dark' || saved === 'light' ? saved : dark ? 'dark' : 'light'
-        } catch (error) {
-          document.documentElement.dataset.theme = 'light'
-        }
-      })()
-    </script>
+    <script src="/theme-init.js"></script>
     <meta
       name="description"
       content="Curebox is a shared box for everyday problems and ideas from people around the world. Drop yours in, rate what matters, and see what is trending."
@@ -77,11 +67,11 @@
               <path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" />
             </svg>
           </button>
-          <button class="btn btn-primary btn-header" type="button" data-open-compose>
+          <button class="btn btn-primary btn-header" type="button" data-open-compose aria-label="Drop yours in">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
             </svg>
-            Drop yours in
+            <span class="btn-header-label">Drop yours in</span>
           </button>
         </div>
       </div>
@@ -209,7 +199,7 @@
           </div>
 
           <div class="feed-bar">
-            <p class="feed-summary" id="feed-summary">Opening the box…</p>
+            <p class="feed-summary" id="feed-summary" tabindex="-1">Opening the box…</p>
             <div class="filters" role="group" aria-label="Filter and sort posts">
               <label class="filter">
                 <span>Rating</span>
@@ -264,7 +254,10 @@
             </span>
             <h3 id="empty-title">This box is empty</h3>
             <p id="empty-text">Drop the first one in here.</p>
-            <button class="btn btn-primary" type="button" data-open-compose>Drop one in</button>
+            <div class="empty-actions">
+              <button class="btn btn-primary" type="button" data-open-compose>Drop one in</button>
+              <button class="btn btn-ghost" type="button" id="empty-clear-btn" hidden>Clear search &amp; filters</button>
+            </div>
           </div>
         </section>
       </div>
@@ -362,6 +355,7 @@
         </div>
 
         <p id="form-error" class="form-error" role="alert" hidden></p>
+        <p id="draft-hint" class="draft-hint" role="status" hidden>Your draft is still here. Use &ldquo;Never mind&rdquo; to close and discard it.</p>
 
         <div class="compose-actions">
           <button class="btn btn-ghost" type="button" data-close-compose>Never mind</button>
@@ -383,6 +377,7 @@
             <span class="badge-label"></span>
           </span>
           <span class="sample-tag" hidden>Example</span>
+          <span class="owner-tag" hidden>Yours</span>
           <time class="post-time"></time>
         </div>
         <h3 class="post-title"></h3>
@@ -445,13 +440,31 @@
               Got a fix?
             </button>
           </div>
-          <button class="report-btn" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M5 21V4" />
-              <path d="M5 5h11l-1.5 4L16 13H5" />
-            </svg>
-            <span class="report-label">Report</span>
-          </button>
+          <div class="post-tools">
+            <button class="post-tool link-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+              </svg>
+              <span class="link-label">Link</span>
+            </button>
+            <button class="post-tool report-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 21V4" />
+                <path d="M5 5h11l-1.5 4L16 13H5" />
+              </svg>
+              <span class="report-label">Report</span>
+            </button>
+            <button class="post-tool delete-btn" type="button" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 6h18" />
+                <path d="M8 6V4h8v2" />
+                <path d="M19 6l-1 14H6L5 6" />
+                <path d="M10 11v5M14 11v5" />
+              </svg>
+              <span class="delete-label">Delete</span>
+            </button>
+          </div>
         </div>
       </article>
     </template>
