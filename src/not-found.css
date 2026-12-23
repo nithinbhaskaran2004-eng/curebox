@@ -1,0 +1,49 @@
+/* ---------- 404 page ---------- */
+
+.not-found {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  max-width: 760px;
+  padding-block: clamp(44px, 8vw, 104px) clamp(56px, 9vw, 120px);
+}
+
+.not-found h1 {
+  font-family: var(--display);
+  font-size: clamp(2.6rem, 6.2vw, 5rem);
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: -0.055em;
+  text-wrap: balance;
+}
+
+.not-found-lead {
+  max-width: 36rem;
+  margin-top: 22px;
+  color: var(--ink-2);
+  font-size: clamp(1rem, 1.25vw, 1.1rem);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.not-found-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 28px;
+}
+
+@media (max-width: 640px) {
+  .not-found {
+    padding-block: 40px 56px;
+  }
+
+  .not-found-actions {
+    width: 100%;
+  }
+
+  .not-found-actions .btn {
+    max-width: 100%;
+  }
+}
