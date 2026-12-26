@@ -3,43 +3,62 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#e6f1fa" />
+    <meta name="theme-color" content="#e8f1f9" />
     <script src="/theme-init.js"></script>
     <meta
       name="description"
-      content="Curebox is a shared box for everyday problems and ideas from people around the world. Drop yours in, rate what matters, and see what is trending."
+      content="Curebox is a shared board for everyday problems and bright ideas from people around the world. Drop yours in, rate what matters, and watch the best fixes rise."
     />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Curebox — Problems in. Ideas out.</title>
   </head>
   <body>
-    <a class="skip-link" href="#inbox">Skip to the inbox</a>
+    <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-logo" viewBox="0 0 32 32"><rect x="4.5" y="10.5" width="23" height="16.5" rx="4" /><path d="M11.5 10.5V8.5A2.5 2.5 0 0 1 14 6h4a2.5 2.5 0 0 1 2.5 2.5v2" /><path d="M16 14.8v8M12 18.8h8" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></symbol>
+      <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></symbol>
+      <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M16 3h5v5" /><path d="M4 20 21 3" /><path d="M21 16v5h-5" /><path d="m15 15 6 6" /><path d="m4 4 5 5" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6" /><path d="M10 22h4" /><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z" /></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3c2.5 2.5 4 5.5 4 9s-1.5 6.5-4 9c-2.5-2.5-4-5.5-4-9s1.5-6.5 4-9Z" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
+      <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4" /><path d="M5 5h11l-1.5 4L16 13H5" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v5M14 11v5" /></symbol>
+      <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" /></symbol>
+      <symbol id="i-jump" viewBox="0 0 24 24"><path d="M7 17 17 7" /><path d="M8 7h9v9" /></symbol>
+      <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6" /></symbol>
+      <symbol id="i-thumb" viewBox="0 0 24 24"><path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3Z" /><path d="M7 11l3.6-7a2 2 0 0 1 3.7 1.5L13.5 9H18a2 2 0 0 1 2 2.3l-1.2 6.5A2.5 2.5 0 0 1 16.3 20H7" /></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="18" r="2" /></symbol>
+      <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h6" /></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2.5l2.1 6.2 6.2 2.1-6.2 2.1L12 19.1l-2.1-6.2-6.2-2.1 6.2-2.1L12 2.5Z" fill="currentColor" stroke="none" /></symbol>
+      <symbol id="i-empty" viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="2.5" /><path d="M9 8V6.5A1.5 1.5 0 0 1 10.5 5h3A1.5 1.5 0 0 1 15 6.5V8" /><path d="M12 11v5M9.5 13.5h5" /></symbol>
+    </svg>
+
+    <a class="skip-link" href="#inbox">Skip to the board</a>
 
     <div class="ticker" aria-hidden="true">
       <div class="ticker-track">
         <div class="ticker-group">
-          <span>Problems in. Ideas out.</span>
-          <span class="ticker-star">✦</span>
-          <span>Rate what matters.</span>
-          <span class="ticker-star">✦</span>
-          <span>Good ideas rise.</span>
-          <span class="ticker-star">✦</span>
-          <span>No accounts. No noise.</span>
-          <span class="ticker-star">✦</span>
-          <span>Curebox — the internet's fix-it box</span>
-          <span class="ticker-star">✦</span>
+          <span>Problems in. Ideas out.</span><span class="ticker-star">✦</span>
+          <span>Rate what matters.</span><span class="ticker-star">✦</span>
+          <span>Good ideas rise.</span><span class="ticker-star">✦</span>
+          <span>No accounts. No noise.</span><span class="ticker-star">✦</span>
+          <span>Curebox — the internet's fix-it box</span><span class="ticker-star">✦</span>
         </div>
         <div class="ticker-group">
-          <span>Problems in. Ideas out.</span>
-          <span class="ticker-star">✦</span>
-          <span>Rate what matters.</span>
-          <span class="ticker-star">✦</span>
-          <span>Good ideas rise.</span>
-          <span class="ticker-star">✦</span>
-          <span>No accounts. No noise.</span>
-          <span class="ticker-star">✦</span>
-          <span>Curebox — the internet's fix-it box</span>
-          <span class="ticker-star">✦</span>
+          <span>Problems in. Ideas out.</span><span class="ticker-star">✦</span>
+          <span>Rate what matters.</span><span class="ticker-star">✦</span>
+          <span>Good ideas rise.</span><span class="ticker-star">✦</span>
+          <span>No accounts. No noise.</span><span class="ticker-star">✦</span>
+          <span>Curebox — the internet's fix-it box</span><span class="ticker-star">✦</span>
         </div>
       </div>
     </div>
@@ -48,188 +67,120 @@
     <header class="site-header">
       <div class="wrap header-inner">
         <a class="brand" href="/" aria-label="Curebox home">
-          <span class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="4.5" y="10.5" width="23" height="16.5" rx="4" />
-              <path d="M11.5 10.5V8.5A2.5 2.5 0 0 1 14 6h4a2.5 2.5 0 0 1 2.5 2.5v2" />
-              <path d="M16 14.8v8M12 18.8h8" />
-            </svg>
-          </span>
-          <span class="brand-name">Cure<em>box</em></span>
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#i-logo" /></svg></span>
+          <span>Cure<em>box</em></span>
         </a>
+        <nav class="nav" aria-label="Main">
+          <a href="#inbox">The board</a>
+          <a href="#trending">Trending</a>
+          <a href="#how">How it works</a>
+        </nav>
         <div class="header-actions">
-          <button class="icon-btn theme-btn" type="button" id="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode">
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" />
-            </svg>
-            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" />
-            </svg>
+          <button class="icon-btn" type="button" id="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode">
+            <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-moon" /></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sun" /></svg>
           </button>
-          <button class="btn btn-primary btn-header" type="button" data-open-compose aria-label="Drop yours in">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-            <span class="btn-header-label">Drop yours in</span>
+          <button class="btn btn-primary btn-header header-cta" type="button" data-open-compose aria-label="Drop yours in">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus" /></svg>
+            <span class="long">Drop yours in</span><span class="short">Post</span>
           </button>
         </div>
       </div>
     </header>
 
-    <main>
+    <main id="top">
       <section class="hero wrap" aria-labelledby="hero-title">
         <div class="hero-copy">
-          <p class="kicker"><span class="kicker-slash" aria-hidden="true">//</span>The internet's fix-it box</p>
-          <h1 id="hero-title">What's <span class="hl">broken?</span><br />What's <span class="outline">brilliant?</span></h1>
-          <p class="hero-lead">
-            A shared box for everyday problems and ideas from people everywhere. Drop yours in. Rate what matters. Watch the best stuff rise.
-          </p>
+          <p class="kicker"><span class="slash" aria-hidden="true">//</span> The internet's fix-it box</p>
+          <h1 id="hero-title"><span class="line">What's <span class="hl">broken?</span></span><span class="line">What's <span class="outline">brilliant?</span></span></h1>
+          <p class="hero-lead">A shared board for everyday problems and bright ideas from people everywhere. Drop yours in, rate what matters, and watch the best fixes rise.</p>
           <div class="hero-actions">
-            <button class="btn btn-primary btn-large" type="button" data-open-compose>
+            <button class="btn btn-pistachio btn-hero" type="button" data-open-compose>
               Drop yours in
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 12h14M13 6l6 6-6 6" />
-              </svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg>
             </button>
-            <a class="btn btn-ghost btn-large" href="#inbox">
-              Open the box
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 5v14M6 13l6 6 6-6" />
-              </svg>
+            <a class="btn btn-hero btn-hero-ghost" href="#inbox">
+              Open the board
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down" /></svg>
             </a>
           </div>
+          <p class="hero-stats">
+            <span class="stat"><strong id="stat-problems">0</strong> problems</span><span class="dot" aria-hidden="true"></span>
+            <span class="stat"><strong id="stat-ideas">0</strong> ideas</span><span class="dot" aria-hidden="true"></span>
+            <span class="stat"><strong id="stat-fixes">0</strong> linked fixes</span>
+          </p>
         </div>
 
-        <aside class="how-card" aria-label="How Curebox works">
+        <aside class="how-card" id="how" aria-label="How Curebox works">
           <span class="how-tape" aria-hidden="true"></span>
           <p class="how-title"><span class="how-spark" aria-hidden="true"></span>How it works</p>
           <ol class="how-steps">
-            <li>
-              <span class="step-num" aria-hidden="true">1</span>
-              <span><strong>Problems</strong> get a 1–5 severity score. The worse it is, the higher it climbs.</span>
-            </li>
-            <li>
-              <span class="step-num" aria-hidden="true">2</span>
-              <span><strong>Ideas</strong> get a simple “Good idea” or “Not for me” vote.</span>
-            </li>
-            <li>
-              <span class="step-num" aria-hidden="true">3</span>
-              <span><strong>Trending</strong> tracks what is getting attention in the last 7 days.</span>
-            </li>
+            <li><span class="step-num s1" aria-hidden="true">1</span><p><strong>Problems</strong> get a 1–5 severity score. The worse it is, the higher it climbs.</p></li>
+            <li><span class="step-num s2" aria-hidden="true">2</span><p><strong>Ideas</strong> get a simple “Good idea” or “Not for me” vote.</p></li>
+            <li><span class="step-num s3" aria-hidden="true">3</span><p><strong>Trending</strong> tracks what is getting attention in the last 7 days.</p></li>
           </ol>
           <p class="how-foot">No account. One vote per browser. Change it any time.</p>
         </aside>
       </section>
 
       <div class="workspace wrap">
-        <aside class="trending card" id="trending" aria-labelledby="trending-title">
-          <div class="trending-head">
+        <section class="inbox" id="inbox" aria-labelledby="inbox-title">
+          <div class="inbox-head">
             <div>
-              <p class="eyebrow"><span class="hot-dot" aria-hidden="true"></span>Hot right now</p>
-              <h2 id="trending-title">Trending</h2>
+              <p class="eyebrow"><span class="slash" aria-hidden="true">//</span>The board</p>
+              <h2 class="section-title" id="board-title">What's on the board</h2>
+              <h2 class="sr-only" id="inbox-title">Problems inbox</h2>
             </div>
-            <span class="trending-window">Last 7 days</span>
+            <div class="tab-switch" role="group" aria-label="Choose an inbox">
+              <button class="tab inbox-tab" type="button" data-kind="problem" aria-pressed="true">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert" /></svg>
+                Problems<span class="tab-count" id="tab-count-problem">0</span>
+              </button>
+              <button class="tab inbox-tab" type="button" data-kind="idea" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bulb" /></svg>
+                Ideas<span class="tab-count" id="tab-count-idea">0</span>
+              </button>
+            </div>
           </div>
 
-          <section class="trend-group" aria-labelledby="trend-problems-title">
-            <h3 id="trend-problems-title">
-              <span class="trend-mark" aria-hidden="true">!</span>
-              Top problems
-            </h3>
-            <ol class="trend-list" id="trend-problems"></ol>
-            <p class="trend-empty" id="trend-problems-empty">Checking what's hot…</p>
-          </section>
-
-          <section class="trend-group" aria-labelledby="trend-ideas-title">
-            <h3 id="trend-ideas-title">
-              <span class="trend-mark" aria-hidden="true">&#10003;</span>
-              Top ideas
-            </h3>
-            <ol class="trend-list" id="trend-ideas"></ol>
-            <p class="trend-empty" id="trend-ideas-empty">Checking what's hot…</p>
-          </section>
-
-          <p class="trending-note">Ranked by votes in the last 7 days. A tie goes to the higher rating.</p>
-        </aside>
-
-        <section class="inbox-panel" id="inbox" aria-labelledby="inbox-title">
-          <h2 class="sr-only" id="inbox-title">Problems inbox</h2>
-
-          <div class="inbox-tabs" role="group" aria-label="Choose an inbox">
-            <button class="inbox-tab" type="button" data-kind="problem" aria-pressed="true">
-              <span class="tab-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 9v4" />
-                  <path d="M12 17h.01" />
-                  <path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-                </svg>
-              </span>
-              <span class="tab-text">
-                <span class="tab-title">Problems</span>
-                <span class="tab-desc">How bad is it?</span>
-              </span>
-              <span class="tab-count">0</span>
+          <div class="deck" role="search">
+            <div class="search" id="search-wrap">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search" /></svg>
+              <label class="sr-only" for="search-input">Search this inbox</label>
+              <input id="search-input" type="search" autocomplete="off" placeholder="Search problems…" aria-controls="post-list" />
+              <kbd aria-hidden="true">/</kbd>
+              <button class="search-clear" type="button" id="search-clear" hidden>Clear</button>
+            </div>
+            <label class="select">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sliders" /></svg>
+              <span class="sr-only">Filter by rating</span>
+              <select id="rating-filter">
+                <option value="all">All ratings</option>
+                <option value="high">80% and up</option>
+                <option value="mid">50% to 79%</option>
+                <option value="low">Under 50%</option>
+                <option value="unrated">Not rated yet</option>
+              </select>
+            </label>
+            <label class="select">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sort" /></svg>
+              <span class="sr-only">Sort posts</span>
+              <select id="sort-select">
+                <option value="new">Newest first</option>
+                <option value="top">Top rated</option>
+                <option value="rated">Most rated</option>
+              </select>
+            </label>
+            <button class="shuffle" type="button" id="shuffle-btn" aria-label="Surprise me: jump to a random post in this inbox" title="Surprise me">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shuffle" /></svg>
             </button>
-
-            <button class="inbox-tab" type="button" data-kind="idea" aria-pressed="false">
-              <span class="tab-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M9 18h6" />
-                  <path d="M10 22h4" />
-                  <path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z" />
-                </svg>
-              </span>
-              <span class="tab-text">
-                <span class="tab-title">Ideas</span>
-                <span class="tab-desc">Good idea or not?</span>
-              </span>
-              <span class="tab-count">0</span>
-            </button>
-          </div>
-
-          <div class="search-box" role="search">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
-            </svg>
-            <label class="sr-only" for="search-input">Search this inbox</label>
-            <input id="search-input" type="search" autocomplete="off" placeholder="Search problems…" aria-controls="post-list" />
-            <button class="search-clear" type="button" id="search-clear" hidden>Clear</button>
           </div>
 
           <div class="feed-bar">
-            <p class="feed-summary" id="feed-summary" tabindex="-1">Opening the box…</p>
-            <div class="filters" role="group" aria-label="Filter and sort posts">
-              <label class="filter">
-                <span>Rating</span>
-                <select id="rating-filter">
-                  <option value="all">All ratings</option>
-                  <option value="high">80% and up</option>
-                  <option value="mid">50% to 79%</option>
-                  <option value="low">Under 50%</option>
-                  <option value="unrated">Not rated yet</option>
-                </select>
-              </label>
-              <label class="filter">
-                <span>Sort</span>
-                <select id="sort-select">
-                  <option value="new">Newest first</option>
-                  <option value="top">Top rated</option>
-                  <option value="rated">Most rated</option>
-                </select>
-              </label>
-              <button class="btn-shuffle" type="button" id="shuffle-btn" aria-label="Surprise me: show a random post from the box">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M16 3h5v5" />
-                  <path d="M4 20 21 3" />
-                  <path d="M21 16v5h-5" />
-                  <path d="m15 15 6 6" />
-                  <path d="m4 4 5 5" />
-                </svg>
-                <span>Surprise me</span>
-              </button>
-            </div>
+            <p class="feed-summary" id="feed-summary" tabindex="-1" aria-live="polite">Opening the box…</p>
+            <button class="clear-filters" type="button" id="clear-filters" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x" /></svg>Clear search &amp; filters
+            </button>
           </div>
 
           <div id="feed-status" class="feed-status" role="status">
@@ -242,31 +193,63 @@
             <button class="btn btn-ghost" type="button" id="retry-btn">Try again</button>
           </div>
 
-          <div id="post-list" class="post-list"></div>
+          <div class="post-list" id="post-list"></div>
 
-          <div id="empty-state" class="empty card" hidden>
-            <span class="empty-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="5" y="8" width="14" height="11" rx="2.5" />
-                <path d="M9 8V6.5A1.5 1.5 0 0 1 10.5 5h3A1.5 1.5 0 0 1 15 6.5V8" />
-                <path d="M12 11v5M9.5 13.5h5" />
-              </svg>
-            </span>
-            <h3 id="empty-title">This box is empty</h3>
-            <p id="empty-text">Drop the first one in here.</p>
+          <div class="empty" id="empty-state" hidden>
+            <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-empty" /></svg></span>
+            <h3 id="empty-title">No matches here</h3>
+            <p id="empty-text">Nothing on this board fits that search and filter combo.</p>
             <div class="empty-actions">
-              <button class="btn btn-primary" type="button" data-open-compose>Drop one in</button>
-              <button class="btn btn-ghost" type="button" id="empty-clear-btn" hidden>Clear search &amp; filters</button>
+              <button class="btn btn-primary" type="button" id="empty-clear-btn">Clear search &amp; filters</button>
+              <button class="btn btn-ghost" type="button" data-open-compose>Drop yours in</button>
             </div>
           </div>
         </section>
+
+        <aside class="sidebar" aria-label="Trending and board notes">
+          <section class="trending" id="trending" aria-labelledby="trending-title">
+            <div class="trending-head">
+              <div>
+                <p class="eyebrow"><span class="hot-dot" aria-hidden="true"></span>Hot right now</p>
+                <h2 id="trending-title">Trending</h2>
+              </div>
+              <span class="trending-window">Last 7 days</span>
+            </div>
+            <section class="trend-group trend-problems" aria-labelledby="trend-problems-title">
+              <h3 id="trend-problems-title"><span class="trend-mark" aria-hidden="true">!</span>Top problems</h3>
+              <ol class="trend-list" id="trend-problems"></ol>
+              <p class="trend-empty" id="trend-problems-empty" hidden>No problem votes yet this week.</p>
+            </section>
+            <section class="trend-group trend-ideas" aria-labelledby="trend-ideas-title">
+              <h3 id="trend-ideas-title"><span class="trend-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-check" /></svg></span>Top ideas</h3>
+              <ol class="trend-list" id="trend-ideas"></ol>
+              <p class="trend-empty" id="trend-ideas-empty" hidden>No idea votes yet this week.</p>
+            </section>
+            <p class="trending-note">Ranked by votes in the last 7 days. A tie goes to the higher rating.</p>
+          </section>
+
+          <section class="notes" aria-labelledby="notes-title">
+            <h3 id="notes-title"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spark" /></svg>Board notes</h3>
+            <p>Spotted a workaround or a better way? Hit <strong>Got a fix?</strong> on any problem to link your idea straight to it.</p>
+            <ul class="notes-rules">
+              <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check" /></svg>Be specific</li>
+              <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check" /></svg>Be kind</li>
+              <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check" /></svg>One vote per browser</li>
+            </ul>
+          </section>
+        </aside>
       </div>
     </main>
 
     <footer class="site-footer">
       <div class="wrap footer-inner">
-        <span class="footer-brand">Curebox</span>
+        <span class="footer-brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#i-logo" /></svg></span>Curebox</span>
         <span>Problems in. Ideas out. No account needed.</span>
+        <div class="footer-links">
+          <a href="#inbox">The board</a>
+          <a href="#trending">Trending</a>
+          <a href="#how">How it works</a>
+        </div>
       </div>
     </footer>
 
@@ -274,94 +257,75 @@
       <form id="compose-form" class="compose-form">
         <div class="compose-head">
           <div>
-            <p class="eyebrow">New drop</p>
+            <p class="eyebrow"><span class="slash" aria-hidden="true">//</span>New drop</p>
             <h2 id="compose-title">Drop it in the box</h2>
             <p class="compose-lead">Short and clear is best. Anyone can read it and rate it.</p>
           </div>
           <button class="icon-btn" type="button" data-close-compose aria-label="Close form">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-              <path d="M6 6l12 12M18 6 6 18" />
-            </svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-x" /></svg>
           </button>
         </div>
+        <div class="compose-body">
+          <fieldset class="kind-fieldset">
+            <legend>Which box does it go in?</legend>
+            <div class="kind-grid">
+              <label class="kind-option problem">
+                <input type="radio" name="kind" value="problem" checked />
+                <span class="kind-content">
+                  <span class="kind-kicker"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert" /></svg>Problem</span>
+                  <span class="kind-desc">Something that's bugging you or others.</span>
+                  <span class="kind-radio" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-check" /></svg></span>
+                </span>
+              </label>
+              <label class="kind-option idea">
+                <input type="radio" name="kind" value="idea" />
+                <span class="kind-content">
+                  <span class="kind-kicker"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bulb" /></svg>Idea</span>
+                  <span class="kind-desc">A fix, a what-if, or a bright spark.</span>
+                  <span class="kind-radio" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-check" /></svg></span>
+                </span>
+              </label>
+            </div>
+          </fieldset>
 
-        <fieldset class="kind-fieldset">
-          <legend>Which box does it go in?</legend>
-          <div class="kind-grid">
-            <label class="kind-option">
-              <input type="radio" name="kind" value="problem" checked />
-              <span class="kind-content">
-                <span class="kind-kicker">Problem</span>
-                <span class="kind-desc">Something that's bugging you or others.</span>
-              </span>
-            </label>
-            <label class="kind-option">
-              <input type="radio" name="kind" value="idea" />
-              <span class="kind-content">
-                <span class="kind-kicker">Idea</span>
-                <span class="kind-desc">A fix, a what-if, or a bright spark.</span>
-              </span>
-            </label>
+          <div class="field fix-field" id="fix-field" hidden>
+            <label for="post-fix-for">Fixes which problem? <span class="field-opt">Optional</span></label>
+            <div class="field-select">
+              <select id="post-fix-for" name="fixFor">
+                <option value="">Not linked to a problem</option>
+              </select>
+            </div>
+            <p class="field-hint">Pick a problem if this idea solves it.</p>
           </div>
-        </fieldset>
 
-        <div class="field fix-field" id="fix-field" hidden>
-          <label for="post-fix-for">Fixes which problem? <span>Optional</span></label>
-          <select id="post-fix-for" name="fixFor">
-            <option value="">Not linked to a problem</option>
-          </select>
-          <p class="field-hint">Pick a problem if this idea solves it.</p>
-        </div>
+          <div class="field">
+            <label for="post-title">Short title <span class="char-count" id="title-count">0/100</span></label>
+            <input id="post-title" name="title" type="text" minlength="5" maxlength="100" required autocomplete="off" placeholder="e.g. Bus stops are hard to read at night" />
+            <p class="field-hint">5 to 100 characters.</p>
+          </div>
 
-        <div class="field">
-          <label for="post-title">Short title <span class="char-count" id="title-count">0/100</span></label>
-          <input
-            id="post-title"
-            name="title"
-            type="text"
-            minlength="5"
-            maxlength="100"
-            required
-            autocomplete="off"
-            placeholder="e.g. Bus stops are hard to read at night"
-          />
-          <p class="field-hint">5 to 100 characters.</p>
-        </div>
+          <div class="field">
+            <label for="post-description">Describe it <span class="char-count" id="description-count">0/800</span></label>
+            <textarea id="post-description" name="description" rows="4" minlength="15" maxlength="800" required placeholder="What happens? Who does it affect? What could make it better?"></textarea>
+            <p class="field-hint">15 to 800 characters.</p>
+          </div>
 
-        <div class="field">
-          <label for="post-description">Describe it <span class="char-count" id="description-count">0/800</span></label>
-          <textarea
-            id="post-description"
-            name="description"
-            rows="4"
-            minlength="15"
-            maxlength="800"
-            required
-            placeholder="What happens? Who does it affect? What could make it better?"
-          ></textarea>
-          <p class="field-hint">15 to 800 characters.</p>
-        </div>
+          <div class="field">
+            <label for="post-country">Where are you from? <span class="field-opt">Optional</span></label>
+            <input id="post-country" name="country" type="text" maxlength="60" autocomplete="country-name" placeholder="Country or city" />
+          </div>
 
-        <div class="field">
-          <label for="post-country">Where are you from? <span>Optional</span></label>
-          <input
-            id="post-country"
-            name="country"
-            type="text"
-            maxlength="60"
-            autocomplete="country-name"
-            placeholder="Country or city"
-          />
-        </div>
+          <p id="form-error" class="form-error" role="alert" hidden></p>
+          <p id="draft-hint" class="draft-hint" role="status" hidden>Your draft is still here. Use “Never mind” to close and discard it.</p>
 
-        <p id="form-error" class="form-error" role="alert" hidden></p>
-        <p id="draft-hint" class="draft-hint" role="status" hidden>Your draft is still here. Use &ldquo;Never mind&rdquo; to close and discard it.</p>
-
-        <div class="compose-actions">
-          <button class="btn btn-ghost" type="button" data-close-compose>Never mind</button>
-          <button class="btn btn-primary" type="submit" id="compose-submit">
-            <span class="submit-label">Drop it in</span>
-          </button>
+          <div class="compose-actions">
+            <p class="compose-note">No account needed. It posts instantly.</p>
+            <button class="btn btn-ghost" type="button" data-close-compose>Never mind</button>
+            <button class="btn btn-primary" type="submit" id="compose-submit">
+              <span class="submit-label">Drop it in</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg>
+            </button>
+          </div>
         </div>
       </form>
     </dialog>
@@ -370,101 +334,83 @@
     <p id="sr-announcer" class="sr-only" aria-live="polite"></p>
 
     <template id="post-template">
-      <article class="post card" tabindex="-1">
-        <div class="post-top">
-          <span class="badge">
-            <span class="badge-dot" aria-hidden="true"></span>
-            <span class="badge-label"></span>
-          </span>
-          <span class="sample-tag" hidden>Example</span>
-          <span class="owner-tag" hidden>Yours</span>
-          <time class="post-time"></time>
-        </div>
-        <h3 class="post-title"></h3>
-        <p class="post-body"></p>
-        <div class="post-meta">
-          <span class="post-place">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M3 12h18" />
-              <path d="M12 3c2.5 2.5 4 5.5 4 9s-1.5 6.5-4 9c-2.5-2.5-4-5.5-4-9s1.5-6.5 4-9Z" />
-            </svg>
-            <span class="place-text"></span>
-          </span>
-        </div>
-        <div class="post-rate">
-          <div class="rate-summary">
-            <div class="rate-number-row">
-              <span class="rate-number"></span>
-              <span class="rate-label"></span>
-            </div>
-            <div class="meter" aria-hidden="true"><span class="meter-fill"></span></div>
-            <p class="rate-sub"></p>
+      <article class="post" tabindex="-1">
+        <div class="post-main">
+          <div class="post-top">
+            <span class="kind-pill">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert" /></svg>
+              <span class="kind-label">Problem</span>
+            </span>
+            <span class="tag tag-sample sample-tag" hidden>Example</span>
+            <span class="tag tag-owner owner-tag" hidden>Yours</span>
+            <time class="post-time"></time>
           </div>
-          <div class="rate-action">
-            <div class="scale-wrap" hidden>
-              <div class="scale" role="group" aria-label="Rate how serious this problem is from 1 to 5"></div>
-              <div class="scale-hint" aria-hidden="true"><span>1 · Mild</span><span>5 · Extreme</span></div>
-            </div>
-            <div class="idea-votes" hidden>
-              <button class="vote-btn" type="button" data-vote="1" aria-pressed="false">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M20 6 9 17l-5-5" />
-                </svg>
-                Good idea
-              </button>
-              <button class="vote-btn" type="button" data-vote="0" aria-pressed="false">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
-                  <path d="M5 12h14" />
-                </svg>
-                Not for me
-              </button>
-            </div>
-            <button class="metoo-btn" type="button" hidden>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3Z" />
-                <path d="M7 11l3.6-7a2 2 0 0 1 3.7 1.5L13.5 9H18a2 2 0 0 1 2 2.3l-1.2 6.5A2.5 2.5 0 0 1 16.3 20H7" />
-              </svg>
-              <span class="metoo-label">Me too</span>
-              <span class="metoo-count">0</span>
-            </button>
+          <h3 class="post-title"></h3>
+          <p class="post-body"></p>
+          <div class="post-meta">
+            <span class="place">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin" /></svg>
+              <span class="place-text"></span>
+            </span>
+            <span class="meta-note" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wrench" /></svg>
+              <span class="meta-note-text"></span>
+            </span>
           </div>
-        </div>
-        <div class="post-extras">
-          <div class="fix-row">
+          <div class="post-foot">
             <div class="fix-list"></div>
             <button class="fix-btn" type="button" hidden>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-plus" /></svg>
               Got a fix?
             </button>
+            <div class="post-tools">
+              <button class="post-tool link-btn" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-link" /></svg>
+                <span class="link-label">Link</span>
+              </button>
+              <button class="post-tool report-btn" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flag" /></svg>
+                <span class="report-label">Report</span>
+              </button>
+              <button class="post-tool delete-btn" type="button" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trash" /></svg>
+                <span class="delete-label">Delete</span>
+              </button>
+            </div>
           </div>
-          <div class="post-tools">
-            <button class="post-tool link-btn" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-              </svg>
-              <span class="link-label">Link</span>
+        </div>
+        <div class="verdict">
+          <div class="verdict-head">
+            <span class="verdict-label">Severity</span>
+            <span class="lv lv-none">Not rated</span>
+          </div>
+          <div class="verdict-score">
+            <span class="num">—</span>
+            <span class="pct" hidden>%</span>
+          </div>
+          <div class="meter" role="progressbar" aria-label="Severity" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span class="meter-fill"></span>
+          </div>
+          <p class="verdict-sub"></p>
+          <div class="scale-wrap">
+            <div class="scale" role="group" aria-label="Rate how serious this problem is from 1 to 5"></div>
+            <div class="scale-ends" aria-hidden="true"><span>1 · Mild</span><span>5 · Extreme</span></div>
+          </div>
+          <div class="idea-votes" hidden>
+            <button class="vote-btn" type="button" data-vote="1" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-check" /></svg>
+              Good idea
             </button>
-            <button class="post-tool report-btn" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M5 21V4" />
-                <path d="M5 5h11l-1.5 4L16 13H5" />
-              </svg>
-              <span class="report-label">Report</span>
-            </button>
-            <button class="post-tool delete-btn" type="button" hidden>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 6h18" />
-                <path d="M8 6V4h8v2" />
-                <path d="M19 6l-1 14H6L5 6" />
-                <path d="M10 11v5M14 11v5" />
-              </svg>
-              <span class="delete-label">Delete</span>
+            <button class="vote-btn" type="button" data-vote="0" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-minus" /></svg>
+              Not for me
             </button>
           </div>
+          <button class="metoo-btn" type="button" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-thumb" /></svg>
+            <span class="metoo-label">Me too</span>
+            <span class="metoo-count">0</span>
+          </button>
         </div>
       </article>
     </template>

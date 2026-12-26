@@ -17,6 +17,7 @@ const FILTER_LABELS = {
   low: 'Under 50%',
   unrated: 'Not rated yet',
 }
+const SORT_LABELS = { new: 'Newest first', top: 'Top rated', rated: 'Most rated' }
 const SORT_VALUES = new Set(['new', 'top', 'rated'])
 const FILTER_VALUES = new Set(['all', 'high', 'mid', 'low', 'unrated'])
 const VOTER_KEY = 'common-inbox-voter-v1'
@@ -57,11 +58,13 @@ const emptyTitle = $('#empty-title')
 const emptyText = $('#empty-text')
 const emptyClearBtn = $('#empty-clear-btn')
 const feedSummary = $('#feed-summary')
+const clearFiltersBtn = $('#clear-filters')
 const inboxTitle = $('#inbox-title')
 const sortSelect = $('#sort-select')
 const ratingFilterSelect = $('#rating-filter')
 const shuffleBtn = $('#shuffle-btn')
 const searchInput = $('#search-input')
+const searchWrap = $('#search-wrap')
 const searchClear = $('#search-clear')
 const themeToggle = $('#theme-toggle')
 const inboxTabs = $$('.inbox-tab')
@@ -71,6 +74,9 @@ const trendProblemsEl = $('#trend-problems')
 const trendIdeasEl = $('#trend-ideas')
 const trendProblemsEmpty = $('#trend-problems-empty')
 const trendIdeasEmpty = $('#trend-ideas-empty')
+const statProblems = $('#stat-problems')
+const statIdeas = $('#stat-ideas')
+const statFixes = $('#stat-fixes')
 const composeDialog = $('#compose-dialog')
 const composeForm = $('#compose-form')
 const composeSubmit = $('#compose-submit')
@@ -662,12 +668,26 @@ async function handleComposeSubmit(event) {
 
 // ---------- Rendering ----------
 
+function summaryStrong(text) {
+  const el = document.createElement('strong')
+  el.textContent = text
+  return el
+}
+
+function summarySep() {
+  const el = document.createElement('span')
+  el.className = 'sep'
+  el.textContent = ' · '
+  return el
+}
+
 function syncControls() {
   const view = currentView()
   if (sortSelect.value !== view.sort) sortSelect.value = view.sort
   if (ratingFilterSelect.value !== view.ratingFilter) ratingFilterSelect.value = view.ratingFilter
   if (searchInput.value !== view.query) searchInput.value = view.query
   searchClear.hidden = view.query.trim().length === 0
+  searchWrap.classList.toggle('has-value', searchInput.value !== '')
   const placeholder = state.activeKind === 'problem' ? 'Search problems…' : 'Search ideas…'
   if (searchInput.placeholder !== placeholder) searchInput.placeholder = placeholder
 }
@@ -689,6 +709,7 @@ function renderFeed() {
     errorState.hidden = true
     emptyState.hidden = true
     listEl.hidden = true
+    clearFiltersBtn.hidden = true
     feedSummary.textContent = 'Opening the box…'
     sortSelect.disabled = true
     ratingFilterSelect.disabled = true
@@ -704,6 +725,7 @@ function renderFeed() {
     errorState.hidden = false
     emptyState.hidden = true
     listEl.hidden = true
+    clearFiltersBtn.hidden = true
     feedSummary.textContent = 'Inbox unavailable'
     errorText.textContent = state.error
     return
@@ -718,23 +740,38 @@ function renderFeed() {
 
   const query = view.query.trim()
   const filtering = view.ratingFilter !== 'all'
+  const sortLabel = SORT_LABELS[view.sort] || SORT_LABELS.new
+  const totalNoun = total === 1 ? kindInfo.one : kindInfo.many
   if (!query && !filtering) {
-    feedSummary.textContent =
-      total === 0
-        ? `No ${kindInfo.many} yet`
-        : `${formatNumber(total)} ${total === 1 ? kindInfo.one : kindInfo.many}`
+    if (total === 0) {
+      feedSummary.textContent = `No ${kindInfo.many} yet`
+    } else {
+      feedSummary.replaceChildren(
+        summaryStrong(formatNumber(total)),
+        ` ${totalNoun}`,
+        summarySep(),
+        sortLabel
+      )
+    }
   } else {
     const parts = []
     if (query) parts.push(`Search: “${query}”`)
     if (filtering) parts.push(FILTER_LABELS[view.ratingFilter])
-    feedSummary.textContent = `${formatNumber(posts.length)} of ${formatNumber(total)} ${
-      total === 1 ? kindInfo.one : kindInfo.many
-    } · ${parts.join(' · ')}`
+    feedSummary.replaceChildren(
+      'Showing ',
+      summaryStrong(formatNumber(posts.length)),
+      ` of ${formatNumber(total)} ${totalNoun}`,
+      summarySep(),
+      parts.join(' · '),
+      summarySep(),
+      sortLabel
+    )
   }
 
   if (posts.length === 0) {
     emptyState.hidden = false
     listEl.hidden = true
+    clearFiltersBtn.hidden = true
     emptyClearBtn.hidden = !(query || filtering)
     if (total === 0) {
       emptyTitle.textContent = 'This box is empty'
@@ -754,6 +791,7 @@ function renderFeed() {
   emptyState.hidden = true
   listEl.hidden = false
   emptyClearBtn.hidden = true
+  clearFiltersBtn.hidden = !(query || filtering)
 
   const fragment = document.createDocumentFragment()
   for (const post of posts) fragment.appendChild(buildPostCard(post))
@@ -766,7 +804,10 @@ function buildPostCard(post) {
   card.dataset.id = post.id
   card.dataset.kind = post.kind
 
-  $('.badge-label', card).textContent = kindInfo.badge
+  const isProblem = post.kind === 'problem'
+  const pillUse = $('.kind-pill use', card)
+  if (pillUse) pillUse.setAttribute('href', isProblem ? '#i-alert' : '#i-bulb')
+  $('.kind-label', card).textContent = kindInfo.badge
   $('.sample-tag', card).hidden = !post.isSample
   $('.owner-tag', card).hidden = !post.isOwner
   $('.post-title', card).textContent = post.title
@@ -780,33 +821,39 @@ function buildPostCard(post) {
   timeEl.textContent = relativeTime(post.createdAt)
   timeEl.title = formatFullDate(post.createdAt)
 
-  const rateNumber = $('.rate-number', card)
-  const rateLabel = $('.rate-label', card)
+  const percent = ratingPercent(post)
+  const hasScore = percent !== null && percent !== undefined
+  const badge = scoreBadge(post, percent)
+  const verdictLabelText = isProblem ? 'Severity' : 'Good idea score'
+  $('.verdict-label', card).textContent = verdictLabelText
+  const badgeEl = $('.lv', card)
+  badgeEl.className = `lv ${badge.cls}`
+  badgeEl.textContent = badge.label
+  $('.verdict-score .num', card).textContent = hasScore ? String(percent) : '—'
+  $('.verdict-score .pct', card).hidden = !hasScore
+  const meter = $('.meter', card)
+  meter.setAttribute('aria-label', verdictLabelText)
+  meter.setAttribute('aria-valuenow', String(hasScore ? percent : 0))
   const meterFill = $('.meter-fill', card)
-  const rateSub = $('.rate-sub', card)
+  meterFill.style.width = `${hasScore ? percent : 0}%`
+  const verdictSub = $('.verdict-sub', card)
   const scaleWrap = $('.scale-wrap', card)
   const scale = $('.scale', card)
   const ideaVotes = $('.idea-votes', card)
 
-  if (post.kind === 'problem') {
+  if (isProblem) {
     scaleWrap.hidden = false
     ideaVotes.hidden = true
 
-    const percent = post.severityPercent
-    rateNumber.textContent = percent === null ? '—' : `${percent}%`
-    rateLabel.textContent = 'severity'
-    meterFill.style.width = `${percent ?? 0}%`
-
+    const count = post.severityCount || 0
     let summary
-    if (post.severityCount === 0) {
-      summary = 'No ratings yet. Be the first to rate it.'
+    if (count === 0) {
+      summary = 'No ratings yet — be the first.'
     } else {
-      summary = `${formatNumber(post.severityCount)} ${
-        post.severityCount === 1 ? 'rating' : 'ratings'
-      } · ${severityWord(percent)} severity`
+      summary = `${formatNumber(count)} ${count === 1 ? 'rating' : 'ratings'} so far`
       if (post.userRating) summary += ` · You rated ${post.userRating}/5`
     }
-    rateSub.textContent = summary
+    verdictSub.textContent = summary
 
     for (const value of [1, 2, 3, 4, 5]) {
       const button = document.createElement('button')
@@ -823,26 +870,19 @@ function buildPostCard(post) {
     scaleWrap.hidden = true
     ideaVotes.hidden = false
 
-    const percent = post.goodPercent
     const good = post.goodCount || 0
     const notGood = post.notGoodCount || 0
     const total = good + notGood
 
-    rateNumber.textContent = percent === null ? '—' : `${percent}%`
-    rateLabel.textContent = percent === null ? 'good idea rating' : 'say it’s a good idea'
-    meterFill.style.width = `${percent ?? 0}%`
-
     let summary
     if (total === 0) {
-      summary = 'No ratings yet. Be the first to vote.'
+      summary = 'No votes yet — be the first.'
     } else {
-      summary = `${formatNumber(total)} ${total === 1 ? 'vote' : 'votes'} · ${formatNumber(
-        good
-      )} good · ${formatNumber(notGood)} not for me`
-      if (post.userRating === 1) summary += ' · Your vote: good idea'
-      else if (post.userRating === 0) summary += ' · Your vote: not for me'
+      summary = `${formatNumber(total)} ${total === 1 ? 'vote' : 'votes'} so far`
+      if (post.userRating === 1) summary += ' · You voted good idea'
+      else if (post.userRating === 0) summary += ' · You voted not for me'
     }
-    rateSub.textContent = summary
+    verdictSub.textContent = summary
 
     for (const button of $$('.vote-btn', ideaVotes)) {
       const voteValue = Number(button.dataset.vote)
@@ -867,32 +907,55 @@ function buildPostCard(post) {
 
   const fixList = $('.fix-list', card)
   const fixBtn = $('.fix-btn', card)
-  if (post.kind === 'problem') {
+  const metaNote = $('.meta-note', card)
+  if (isProblem) {
     fixBtn.hidden = false
     fixBtn.dataset.problemId = post.id
     const fixes = state.posts
       .filter((item) => item.kind === 'idea' && item.fixFor === post.id)
       .sort(byNewest)
+    if (fixes.length) {
+      metaNote.hidden = false
+      $('.meta-note-text', metaNote).textContent = `${formatNumber(fixes.length)} linked ${
+        fixes.length === 1 ? 'fix' : 'fixes'
+      }`
+    }
     const expanded = state.expandedFixes.has(post.id)
     const visibleFixes = expanded ? fixes : fixes.slice(0, FIX_EXPAND_LIMIT)
     for (const fix of visibleFixes) {
-      fixList.appendChild(makeFixChip('Fix', fix.title, fix.id, `Open fix idea: ${fix.title}`))
+      fixList.appendChild(
+        makeFixChip({
+          text: fix.title,
+          targetId: fix.id,
+          ariaLabel: `Open fix idea: ${fix.title}`,
+          iconName: 'wrench',
+        })
+      )
     }
     if (fixes.length > FIX_EXPAND_LIMIT) {
       const hiddenCount = fixes.length - FIX_EXPAND_LIMIT
+      const noun = hiddenCount === 1 ? 'fix' : 'fixes'
       if (expanded) {
         fixList.appendChild(
-          makeFixChip('Less', 'Show fewer fixes', post.id, 'Show fewer fixes', 'collapse-fixes')
+          makeFixChip({
+            text: 'Show fewer fixes',
+            targetId: post.id,
+            ariaLabel: 'Show fewer fixes',
+            action: 'collapse-fixes',
+            iconName: 'chevron-up',
+            more: true,
+          })
         )
       } else {
         fixList.appendChild(
-          makeFixChip(
-            'More',
-            `${hiddenCount} more ${hiddenCount === 1 ? 'fix' : 'fixes'}`,
-            post.id,
-            `Show ${hiddenCount} more ${hiddenCount === 1 ? 'fix' : 'fixes'}`,
-            'expand-fixes'
-          )
+          makeFixChip({
+            text: `${hiddenCount} more ${noun}`,
+            targetId: post.id,
+            ariaLabel: `Show ${hiddenCount} more ${noun}`,
+            action: 'expand-fixes',
+            iconName: 'chevron-down',
+            more: true,
+          })
         )
       }
     }
@@ -902,7 +965,13 @@ function buildPostCard(post) {
       const problem = state.posts.find((item) => item.id === post.fixFor && item.kind === 'problem')
       if (problem) {
         fixList.appendChild(
-          makeFixChip('Fixes', problem.title, problem.id, `Open problem: ${problem.title}`)
+          makeFixChip({
+            text: problem.title,
+            lead: 'Fixes',
+            targetId: problem.id,
+            ariaLabel: `Open problem: ${problem.title}`,
+            iconName: 'jump',
+          })
         )
       }
     }
@@ -941,18 +1010,50 @@ function buildPostCard(post) {
   return card
 }
 
-function makeFixChip(tag, text, targetId, ariaLabel, action = '') {
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('aria-hidden', 'true')
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use')
+  use.setAttribute('href', `#i-${name}`)
+  svg.appendChild(use)
+  return svg
+}
+
+function scoreBadge(post, percent) {
+  if (percent === null || percent === undefined) {
+    return { label: post.kind === 'problem' ? 'Not rated' : 'No votes', cls: 'lv-none' }
+  }
+  if (post.kind === 'problem') {
+    if (percent < 20) return { label: 'Mild', cls: 'lv-low' }
+    if (percent < 40) return { label: 'Low', cls: 'lv-low' }
+    if (percent < 60) return { label: 'Moderate', cls: 'lv-moderate' }
+    if (percent < 80) return { label: 'High', cls: 'lv-high' }
+    return { label: 'Extreme', cls: 'lv-severe' }
+  }
+  if (percent >= 60) return { label: 'Good idea', cls: 'lv-strong' }
+  if (percent >= 40) return { label: 'Mixed', cls: 'lv-mixed' }
+  return { label: 'Not yet', cls: 'lv-low' }
+}
+
+function makeFixChip({ text, targetId, ariaLabel, action = '', iconName = 'wrench', more = false, lead = '' }) {
   const button = document.createElement('button')
   button.type = 'button'
-  button.className = 'fix-chip'
+  button.className = more ? 'fix-chip is-more' : 'fix-chip'
   button.dataset.targetId = targetId
   if (action) button.dataset.action = action
   button.setAttribute('aria-label', ariaLabel)
-  const tagEl = document.createElement('strong')
-  tagEl.textContent = tag
+  button.appendChild(icon(iconName))
+  if (lead) {
+    const leadEl = document.createElement('span')
+    leadEl.className = 'chip-lead'
+    leadEl.textContent = lead
+    button.appendChild(leadEl)
+  }
   const textEl = document.createElement('span')
+  textEl.className = 'chip-text'
   textEl.textContent = text
-  button.append(tagEl, textEl)
+  button.appendChild(textEl)
   return button
 }
 
@@ -964,6 +1065,15 @@ function updateCounts() {
   for (const tab of inboxTabs) {
     $('.tab-count', tab).textContent = formatNumber(counts[tab.dataset.kind] || 0)
   }
+  const linkedFixes = state.posts.filter(
+    (post) =>
+      post.kind === 'idea' &&
+      post.fixFor &&
+      state.posts.some((item) => item.id === post.fixFor && item.kind === 'problem')
+  ).length
+  statProblems.textContent = formatNumber(counts.problem)
+  statIdeas.textContent = formatNumber(counts.idea)
+  statFixes.textContent = formatNumber(linkedFixes)
 }
 
 function renderTrending() {
@@ -1019,15 +1129,27 @@ function renderTrendGroup(kind, listEl, emptyEl) {
 
     const meta = document.createElement('span')
     meta.className = 'trend-meta'
-    const percent = ratingPercent(post) ?? 0
+    const rawPercent = ratingPercent(post)
+    const hasScore = rawPercent !== null && rawPercent !== undefined
+    const percent = hasScore ? rawPercent : 0
     const votes = post.recentVotes || 0
-    const voteText = `${formatNumber(votes)} ${votes === 1 ? 'vote' : 'votes'} this week`
-    meta.textContent =
+    const scoreText = document.createElement('span')
+    scoreText.textContent =
       kind === 'problem'
-        ? `${percent}% severity · ${voteText}`
-        : `${percent}% say good idea · ${voteText}`
+        ? `${hasScore ? `${percent}%` : '—'} severity`
+        : `${hasScore ? `${percent}%` : '—'} good`
+    const voteText = document.createElement('span')
+    voteText.textContent = `${formatNumber(votes)} ${votes === 1 ? 'vote' : 'votes'} this week`
+    meta.append(scoreText, voteText)
 
-    body.append(title, meta)
+    const bar = document.createElement('span')
+    bar.className = 'trend-bar'
+    bar.setAttribute('aria-hidden', 'true')
+    const fill = document.createElement('span')
+    fill.style.width = `${percent}%`
+    bar.appendChild(fill)
+
+    body.append(title, meta, bar)
     button.append(rank, body)
     item.appendChild(button)
     listEl.appendChild(item)
@@ -1111,7 +1233,7 @@ function prefersReducedMotion() {
 
 function burst(button) {
   if (!button || prefersReducedMotion()) return
-  const colors = ['#5798d7', '#b9c255', '#2a5d8f', '#9dbbd3']
+  const colors = ['#2f6ea8', '#c4d166', '#7c872b', '#8cc1f0']
   for (let index = 0; index < 8; index += 1) {
     const spark = document.createElement('span')
     spark.className = 'spark'
@@ -1176,15 +1298,6 @@ function surpriseMe(button) {
 }
 
 // ---------- Small helpers ----------
-
-function severityWord(percent) {
-  if (percent === null || percent === undefined) return ''
-  if (percent >= 80) return 'Extreme'
-  if (percent >= 60) return 'High'
-  if (percent >= 40) return 'Moderate'
-  if (percent >= 20) return 'Low'
-  return 'Mild'
-}
 
 function relativeTime(iso) {
   const date = new Date(iso)
@@ -1325,7 +1438,7 @@ function applyTheme(theme, persist) {
   themeToggle.setAttribute('aria-label', label)
   themeToggle.title = label
   const meta = document.querySelector('meta[name="theme-color"]')
-  if (meta) meta.setAttribute('content', nextTheme === 'dark' ? '#0e1b2a' : '#e6f1fa')
+  if (meta) meta.setAttribute('content', nextTheme === 'dark' ? '#0e1b2a' : '#e8f1f9')
 }
 
 function initTheme() {
@@ -1416,6 +1529,7 @@ function bindEvents() {
   titleInput.addEventListener('input', syncCounters)
   descriptionInput.addEventListener('input', syncCounters)
   emptyClearBtn.addEventListener('click', clearFilters)
+  clearFiltersBtn.addEventListener('click', clearFilters)
 
   for (const radio of $$('input[name="kind"]', composeForm)) {
     radio.addEventListener('change', syncFixField)
@@ -1426,6 +1540,31 @@ function bindEvents() {
     linkedPostId = ''
     renderFeed()
     writeUrl()
+  })
+
+  searchInput.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !searchInput.value) return
+    event.preventDefault()
+    currentView().query = ''
+    searchInput.value = ''
+    linkedPostId = ''
+    renderFeed()
+    writeUrl()
+  })
+
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) {
+      return
+    }
+    if (composeDialog.open || searchInput.disabled) return
+    const target = event.target
+    const tag = target && target.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (target && target.isContentEditable)) {
+      return
+    }
+    event.preventDefault()
+    searchInput.focus()
+    if (searchInput.select) searchInput.select()
   })
 
   searchClear.addEventListener('click', () => {
