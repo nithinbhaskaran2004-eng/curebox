@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#e8f1f9" />
+    <script src="/theme-init.js"></script>
+    <meta
+      name="description"
+      content="Live stats for the Curebox board: totals for problems and ideas, linked fixes, entries by world region, severity mix, idea votes, weekly activity and top places."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Board stats — Curebox</title>
+  </head>
+  <body class="stats-page">
+    <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-logo" viewBox="0 0 32 32"><rect x="4.5" y="10.5" width="23" height="16.5" rx="4" /><path d="M11.5 10.5V8.5A2.5 2.5 0 0 1 14 6h4a2.5 2.5 0 0 1 2.5 2.5v2" /><path d="M16 14.8v8M12 18.8h8" /></symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></symbol>
+      <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></symbol>
+      <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6" /><path d="M10 22h4" /><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z" /></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3c2.5 2.5 4 5.5 4 9s-1.5 6.5-4 9c-2.5-2.5-4-5.5-4-9s1.5-6.5 4-9Z" /></symbol>
+      <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" /></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2.5l2.1 6.2 6.2 2.1-6.2 2.1L12 19.1l-2.1-6.2-6.2-2.1 6.2-2.1L12 2.5Z" fill="currentColor" stroke="none" /></symbol>
+      <symbol id="i-empty" viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="2.5" /><path d="M9 8V6.5A1.5 1.5 0 0 1 10.5 5h3A1.5 1.5 0 0 1 15 6.5V8" /><path d="M12 11v5M9.5 13.5h5" /></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16" /><path d="M7.5 20v-5" /><path d="M12 20V9" /><path d="M16.5 20v-7.5" /></symbol>
+      <symbol id="i-stack" viewBox="0 0 24 24"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z" /><path d="m3 12 9 4.5 9-4.5" /><path d="m3 16.5 9 4.5 9-4.5" /></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.4" /><path d="M4 4v4h4" /><path d="M4 13a8 8 0 0 0 14.6 4.4" /><path d="M20 20v-4h-4" /></symbol>
+    </svg>
+
+    <a class="skip-link" href="#main">Skip to the stats</a>
+
+    <div class="ticker" aria-hidden="true">
+      <div class="ticker-track">
+        <div class="ticker-group">
+          <span>Problems in. Ideas out.</span><span class="ticker-star">✦</span>
+          <span>Rate what matters.</span><span class="ticker-star">✦</span>
+          <span>Good ideas rise.</span><span class="ticker-star">✦</span>
+          <span>No accounts. No noise.</span><span class="ticker-star">✦</span>
+          <span>Curebox — the internet's fix-it box</span><span class="ticker-star">✦</span>
+        </div>
+        <div class="ticker-group">
+          <span>Problems in. Ideas out.</span><span class="ticker-star">✦</span>
+          <span>Rate what matters.</span><span class="ticker-star">✦</span>
+          <span>Good ideas rise.</span><span class="ticker-star">✦</span>
+          <span>No accounts. No noise.</span><span class="ticker-star">✦</span>
+          <span>Curebox — the internet's fix-it box</span><span class="ticker-star">✦</span>
+        </div>
+      </div>
+    </div>
+
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="/" aria-label="Curebox home">
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#i-logo" /></svg></span>
+          <span>Cure<em>box</em></span>
+        </a>
+        <nav class="nav" aria-label="Main">
+          <a href="/#inbox">The board</a>
+          <a href="/#trending">Trending</a>
+          <a href="/#how">How it works</a>
+          <a href="/stats" aria-current="page">Stats</a>
+        </nav>
+        <div class="header-actions">
+          <button class="icon-btn" type="button" id="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode">
+            <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-moon" /></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sun" /></svg>
+          </button>
+          <a class="btn btn-primary btn-header header-cta" href="/#inbox" aria-label="Open the board">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg>
+            <span class="long">Open the board</span><span class="short">Board</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero stats-hero wrap" aria-labelledby="stats-title">
+        <div class="hero-copy">
+          <p class="kicker"><span class="slash" aria-hidden="true">//</span> The board in numbers</p>
+          <h1 id="stats-title"><span class="line">The board,</span><span class="line">by the <span class="hl">numbers.</span></span></h1>
+          <p class="hero-lead">Every problem, idea and linked fix on Curebox, tallied straight from the board. Hover, tap or focus any chart to see what sits behind the totals.</p>
+          <div class="hero-actions">
+            <a class="btn btn-pistachio btn-hero" href="#charts">
+              Explore the charts
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down" /></svg>
+            </a>
+            <a class="btn btn-hero btn-hero-ghost" href="/#inbox">
+              Open the board
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg>
+            </a>
+          </div>
+        </div>
+
+        <aside class="how-card pulse-card" aria-labelledby="pulse-title">
+          <span class="how-tape" aria-hidden="true"></span>
+          <p class="how-title" id="pulse-title"><span class="how-spark" aria-hidden="true"></span>Board pulse</p>
+          <div class="pulse-list" id="pulse-list">
+            <p class="pulse-loading">Reading the board…</p>
+          </div>
+          <p class="how-foot">A quick snapshot of what the board looks like right now. Tap a row to jump to its chart.</p>
+        </aside>
+      </section>
+
+      <section class="stats-shell wrap" aria-labelledby="numbers-title">
+        <div class="stats-heading">
+          <div>
+            <p class="eyebrow"><span class="slash" aria-hidden="true">//</span>Headline totals</p>
+            <h2 class="section-title" id="numbers-title">The box at a glance</h2>
+          </div>
+        </div>
+
+        <div id="stats-loading" class="feed-status stats-status" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Counting the board…</span>
+        </div>
+
+        <div id="stats-error" class="error-box stats-status" role="alert" hidden>
+          <p><strong>We couldn't count the board.</strong><span id="stats-error-text">Check your connection and try again.</span></p>
+          <button class="btn btn-ghost" type="button" id="stats-retry">Try again</button>
+        </div>
+
+        <div id="stats-empty" class="empty stats-status" hidden>
+          <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-empty" /></svg></span>
+          <h3>Nothing to count yet</h3>
+          <p>The board is empty right now. Drop the first problem or idea and the charts will fill themselves in.</p>
+          <div class="empty-actions">
+            <a class="btn btn-primary" href="/#inbox">Open the board</a>
+            <button class="btn btn-ghost" type="button" id="stats-empty-refresh">Refresh</button>
+          </div>
+        </div>
+
+        <div id="stats-content" hidden>
+          <div class="kpi-grid" aria-label="Headline totals">
+            <a class="kpi" href="#regions" data-kpi="total">
+              <span class="kpi-top">
+                <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-stack" /></svg></span>
+                <span class="kpi-label">Total entries</span>
+                <span class="kpi-go" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-arrow-down" /></svg></span>
+              </span>
+              <strong class="kpi-num" id="kpi-total">—</strong>
+              <span class="kpi-sub" id="kpi-total-sub">Counting…</span>
+              <span class="kpi-meter kpi-meter-split" id="kpi-total-meter" aria-hidden="true">
+                <span class="kpi-fill kpi-fill-problem"></span>
+                <span class="kpi-fill kpi-fill-idea"></span>
+              </span>
+            </a>
+            <a class="kpi" href="#severity" data-kpi="problems">
+              <span class="kpi-top">
+                <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-alert" /></svg></span>
+                <span class="kpi-label">Problems</span>
+                <span class="kpi-go" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-arrow-down" /></svg></span>
+              </span>
+              <strong class="kpi-num" id="kpi-problems">—</strong>
+              <span class="kpi-sub" id="kpi-problems-sub">Counting…</span>
+              <span class="kpi-meter" id="kpi-problems-meter" aria-hidden="true"><span class="kpi-fill kpi-fill-problem"></span></span>
+            </a>
+            <a class="kpi" href="#idea-votes" data-kpi="ideas">
+              <span class="kpi-top">
+                <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-bulb" /></svg></span>
+                <span class="kpi-label">Ideas</span>
+                <span class="kpi-go" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-arrow-down" /></svg></span>
+              </span>
+              <strong class="kpi-num" id="kpi-ideas">—</strong>
+              <span class="kpi-sub" id="kpi-ideas-sub">Counting…</span>
+              <span class="kpi-meter" id="kpi-ideas-meter" aria-hidden="true"><span class="kpi-fill kpi-fill-idea"></span></span>
+            </a>
+            <a class="kpi" href="#fixes" data-kpi="fixes">
+              <span class="kpi-top">
+                <span class="kpi-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-wrench" /></svg></span>
+                <span class="kpi-label">Fixes linked</span>
+                <span class="kpi-go" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-arrow-down" /></svg></span>
+              </span>
+              <strong class="kpi-num" id="kpi-fixes">—</strong>
+              <span class="kpi-sub" id="kpi-fixes-sub">Counting…</span>
+              <span class="kpi-meter" id="kpi-fixes-meter" aria-hidden="true"><span class="kpi-fill kpi-fill-fix"></span></span>
+            </a>
+          </div>
+
+          <section class="charts-section" id="charts" aria-labelledby="charts-title">
+            <div class="stats-heading charts-heading">
+              <div>
+                <p class="eyebrow"><span class="slash" aria-hidden="true">//</span>The big picture</p>
+                <h2 class="section-title" id="charts-title">What the board is made of</h2>
+              </div>
+              <div class="stats-updated">
+                <span id="stats-updated">Updated just now</span>
+                <button class="stats-refresh" type="button" id="stats-refresh" aria-label="Refresh stats" title="Refresh stats">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-refresh" /></svg>
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="panel-grid">
+              <article class="panel panel-regions" id="regions" aria-labelledby="regions-title">
+                <header class="panel-head">
+                  <div>
+                    <p class="panel-kicker">Geography</p>
+                    <h3 class="panel-title" id="regions-title">Where entries come from</h3>
+                  </div>
+                  <span class="panel-badge" id="regions-badge">—</span>
+                </header>
+                <div class="regions-layout">
+                  <div class="donut-wrap donut-lg">
+                    <svg class="donut" id="regions-donut" viewBox="0 0 200 200" role="group" aria-label="Entries by world region"></svg>
+                    <div class="donut-center" aria-hidden="true">
+                      <span class="donut-value" id="regions-center-value">—</span>
+                      <span class="donut-label" id="regions-center-label">entries</span>
+                    </div>
+                  </div>
+                  <ul class="legend legend-stack" id="regions-legend" aria-label="Entries by region"></ul>
+                </div>
+                <p class="chart-caption" id="regions-caption" aria-live="polite">Loading regions…</p>
+                <div class="sr-only" id="regions-sr"></div>
+              </article>
+
+              <article class="panel panel-fixes" id="fixes" aria-labelledby="fixes-title">
+                <header class="panel-head">
+                  <div>
+                    <p class="panel-kicker">Fixes &amp; solutions</p>
+                    <h3 class="panel-title" id="fixes-title">Are problems getting fixed?</h3>
+                  </div>
+                  <span class="panel-badge" id="fixes-badge">—</span>
+                </header>
+                <div class="fixes-layout">
+                  <div class="donut-wrap donut-md">
+                    <svg class="donut" id="fixes-donut" viewBox="0 0 200 200" role="group" aria-label="Problems that have a linked fix"></svg>
+                    <div class="donut-center" aria-hidden="true">
+                      <span class="donut-value" id="fixes-center-value">—</span>
+                      <span class="donut-label" id="fixes-center-label">have a fix</span>
+                    </div>
+                  </div>
+                  <ul class="legend legend-stack" id="fixes-legend" aria-label="Fix status"></ul>
+                </div>
+                <p class="panel-foot" id="fixes-foot">—</p>
+                <p class="chart-caption" id="fixes-caption" aria-live="polite">Loading fixes…</p>
+                <div class="sr-only" id="fixes-sr"></div>
+              </article>
+
+              <article class="panel panel-severity" id="severity" aria-labelledby="severity-title">
+                <header class="panel-head">
+                  <div>
+                    <p class="panel-kicker">Problems</p>
+                    <h3 class="panel-title" id="severity-title">How serious do they feel?</h3>
+                  </div>
+                  <span class="panel-badge" id="severity-badge">—</span>
+                </header>
+                <div class="col-chart sev-chart" id="severity-chart" role="group" aria-label="Problems by severity band"></div>
+                <p class="chart-caption" id="severity-caption" aria-live="polite">Loading severity…</p>
+                <div class="sr-only" id="severity-sr"></div>
+              </article>
+
+              <article class="panel panel-ideas" id="idea-votes" aria-labelledby="ideas-title">
+                <header class="panel-head">
+                  <div>
+                    <p class="panel-kicker">Ideas</p>
+                    <h3 class="panel-title" id="ideas-title">What people think of the ideas</h3>
+                  </div>
+                  <span class="panel-badge" id="idea-badge">—</span>
+                </header>
+                <div class="split" id="idea-split" role="group" aria-label="Share of idea votes"></div>
+                <ul class="legend legend-stack legend-split" id="idea-legend" aria-label="Idea votes"></ul>
+                <div class="tier-grid" id="idea-tiers" aria-label="Ideas by verdict"></div>
+                <p class="chart-caption" id="idea-caption" aria-live="polite">Loading idea votes…</p>
+                <div class="sr-only" id="idea-sr"></div>
+              </article>
+
+              <article class="panel panel-weeks" id="activity" aria-labelledby="weeks-title">
+                <header class="panel-head">
+                  <div>
+                    <p class="panel-kicker">Timeline</p>
+                    <h3 class="panel-title" id="weeks-title">How the board is filling up</h3>
+                  </div>
+                  <span class="panel-badge" id="weeks-badge">—</span>
+                </header>
+                <div class="chart-key" aria-hidden="true">
+                  <span><i class="key-dot c-problem"></i>Problems</span>
+                  <span><i class="key-dot c-idea"></i>Ideas</span>
+                  <span class="key-note">Entries added per week</span>
+                </div>
+                <div class="col-chart wk-chart" id="weeks-chart" role="group" aria-label="Entries added per week"></div>
+                <p class="chart-caption" id="weeks-caption" aria-live="polite">Loading activity…</p>
+                <div class="sr-only" id="weeks-sr"></div>
+              </article>
+
+              <article class="panel panel-board" id="standouts" aria-labelledby="standouts-title">
+                <header class="panel-head">
+                  <div>
+                    <p class="panel-kicker">Leaderboard</p>
+                    <h3 class="panel-title" id="standouts-title">Standouts on the board</h3>
+                  </div>
+                  <span class="panel-badge">Top 5</span>
+                </header>
+                <div class="board-tabs" role="group" aria-label="Choose a leaderboard">
+                  <button class="board-tab" type="button" data-board="problem" aria-pressed="true">Top problems</button>
+                  <button class="board-tab" type="button" data-board="idea" aria-pressed="false">Top ideas</button>
+                </div>
+                <ol class="board-list" id="standouts-list"></ol>
+                <p class="chart-caption" id="standouts-caption" aria-live="polite">Ranked by average severity from board ratings.</p>
+              </article>
+
+              <article class="panel panel-places" id="places" aria-labelledby="places-title">
+                <header class="panel-head">
+                  <div>
+                    <p class="panel-kicker">Places</p>
+                    <h3 class="panel-title" id="places-title">Every place on the board</h3>
+                  </div>
+                  <span class="panel-badge" id="places-badge">—</span>
+                </header>
+                <div class="places-bar">
+                  <div class="sort-switch" role="group" aria-label="Sort places">
+                    <button class="sort-btn" type="button" data-place-sort="count" aria-pressed="true">Most entries</button>
+                    <button class="sort-btn" type="button" data-place-sort="name" aria-pressed="false">A–Z</button>
+                  </div>
+                  <div class="chart-key" aria-hidden="true">
+                    <span><i class="key-dot c-problem"></i>Problems</span>
+                    <span><i class="key-dot c-idea"></i>Ideas</span>
+                    <span class="key-note">Bar length = entries</span>
+                  </div>
+                </div>
+                <div class="places-grid" id="places-list"></div>
+                <p class="chart-caption" id="places-caption" aria-live="polite">Loading places…</p>
+                <div class="sr-only" id="places-sr"></div>
+              </article>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <span class="footer-brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#i-logo" /></svg></span>Curebox</span>
+        <button class="to-top" type="button" id="to-top" aria-label="Back to top">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up" /></svg>
+          Back to top
+        </button>
+      </div>
+    </footer>
+
+    <p id="sr-announcer" class="sr-only" aria-live="polite"></p>
+
+    <script type="module" src="/src/stats.js"></script>
+  </body>
+</html>

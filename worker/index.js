@@ -1,6 +1,8 @@
 // Curebox API + static asset handler for Freebuff Sites.
 // Storage: one D1 database bound as env.DB (tables: posts, ratings).
 
+import { SAMPLE_POSTS } from './seed-posts.js'
+
 const KINDS = new Set(['problem', 'idea'])
 const VOTER_RE = /^[A-Za-z0-9-]{16,64}$/
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/
@@ -49,53 +51,52 @@ const PROFANITY = [
   'whore',
 ]
 
-const SAMPLE_POSTS = [
-  {
-    id: 'sample-cold-tap',
-    kind: 'problem',
-    title: 'Cold tap water takes a minute to warm up',
-    description:
-      'In many homes, a lot of clean water goes down the drain while we wait for hot water. A small diverter or a faster heater could save water every day.',
-    country: 'India',
-    createdAt: '2026-12-18T08:15:00.000Z',
-  },
-  {
-    id: 'sample-medicine-labels',
-    kind: 'problem',
-    title: 'Medicine labels are hard to read for older people',
-    description:
-      'Small print and tiny dosage instructions make it easy to take the wrong amount. Clearer labels with simple pictures could prevent real harm.',
-    country: 'Kenya',
-    createdAt: '2026-12-17T14:40:00.000Z',
-  },
-  {
-    id: 'sample-water-map',
-    kind: 'idea',
-    title: 'A shared map of free drinking water points',
-    description:
-      'Travellers and residents could refill a bottle instead of buying plastic. Local cafes, parks and public taps could add themselves to one open map.',
-    country: 'Spain',
-    createdAt: '2026-12-16T10:05:00.000Z',
-  },
-  {
-    id: 'sample-food-safety-app',
-    kind: 'idea',
-    title: 'An app that checks if food is still safe to eat',
-    description:
-      'Scan a receipt or type a food item to see how long it usually keeps and what signs to check. It could cut down on everyday food waste at home.',
-    country: 'Japan',
-    createdAt: '2026-12-15T19:20:00.000Z',
-  },
-  {
-    id: 'sample-night-bus-stops',
-    kind: 'problem',
-    title: 'Bus stops are hard to find and read at night',
-    description:
-      'In many cities, stop signs are dark, faded or missing route numbers. Lit signs with live arrival times would make public transport easier to trust after sunset.',
-    country: 'Brazil',
-    createdAt: '2026-12-14T06:50:00.000Z',
-  },
-]
+// ---------- Starter-vote helpers ----------
+
+const HOUR_MS = 3_600_000
+const DAY_MS = 86_400_000
+
+// Spread a post's target score across `votes` whole-star ratings (1–5) whose average matches as closely as possible.
+function seededStars(votes, targetPercent) {
+  const total = Math.max(votes, Math.min(votes * 5, Math.round((votes * 5 * targetPercent) / 100)))
+  const stars = new Array(votes).fill(Math.floor(total / votes))
+  let extra = total - stars.reduce((sum, value) => sum + value, 0)
+  for (let index = 0; extra > 0; index = (index + 1) % votes) {
+    if (stars[index] < 5) {
+      stars[index] += 1
+      extra -= 1
+    }
+  }
+  return stars
+}
+
+// Deterministic starter ratings for a sample post. `recent` of them fall inside the 7-day trending window.
+function sampleRatingRows(post, now) {
+  const seed = post.seed
+  if (!seed || !seed.votes) return []
+  const votes = Math.max(1, Math.min(60, Number(seed.votes) || 0))
+  const recent = Math.max(0, Math.min(votes, Number(seed.recent) || 0))
+
+  let values
+  if (post.kind === 'problem') {
+    values = seededStars(votes, Number(seed.score) || 0)
+  } else {
+    const good = Math.max(0, Math.min(votes, Math.round((votes * (Number(seed.score) || 0)) / 100)))
+    values = [
+      ...new Array(good).fill(1),
+      ...new Array(votes - good).fill(0),
+    ]
+  }
+
+  return values.map((value, index) => {
+    const age =
+      index < recent
+        ? Math.round((((index + 1) / (recent + 0.25)) * 5.5) * DAY_MS)
+        : Math.round((9 + ((index - recent) * 5) % 17) * DAY_MS + ((index * 7) % 11) * HOUR_MS)
+    const at = new Date(now - age).toISOString()
+    return { voter: `seed-${post.id}-${index + 1}`, value, at }
+  })
+}
 
 // ---------- Schema and data upgrades ----------
 
@@ -197,6 +198,76 @@ async function initSchema(db) {
   }
   await db.prepare('CREATE INDEX IF NOT EXISTS idx_posts_fix_for ON posts(fix_for)').run()
   await db.prepare("UPDATE posts SET kind = 'idea' WHERE kind = 'app'").run()
+
+  await seedSampleActivity(db)
+}
+
+// Give sample posts their starter ratings, "Me too" counts and linked fixes.
+// Everything is idempotent, so it is safe on every cold start and on databases created by older versions.
+async function seedSampleActivity(db) {
+  const links = SAMPLE_POSTS.filter((post) => post.kind === 'idea' && post.fixFor).map((post) =>
+    db
+      .prepare("UPDATE posts SET fix_for = ? WHERE id = ? AND is_sample = 1 AND fix_for = ''")
+      .bind(post.fixFor, post.id)
+  )
+  if (links.length) await db.batch(links)
+
+  const now = Date.now()
+  const ratings = []
+  const meToos = []
+  for (const post of SAMPLE_POSTS) {
+    for (const row of sampleRatingRows(post, now)) ratings.push({ postId: post.id, ...row })
+    const count = Math.max(0, Math.min(40, Number(post.meToo) || 0))
+    for (let index = 0; index < count; index += 1) {
+      meToos.push({
+        postId: post.id,
+        voter: `seed-metoo-${post.id}-${index + 1}`,
+        at: new Date(now - (index + 1) * 11 * HOUR_MS).toISOString(),
+      })
+    }
+  }
+
+  const statements = []
+  // D1 caps bound parameters per statement at 100, so insert 20 rows (5 binds each) at a time.
+  for (let start = 0; start < ratings.length; start += 20) {
+    const chunk = ratings.slice(start, start + 20)
+    statements.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO ratings (post_id, voter_id, value, created_at, updated_at) VALUES ${chunk
+            .map(() => '(?, ?, ?, ?, ?)')
+            .join(', ')}`
+        )
+        .bind(...chunk.flatMap((row) => [row.postId, row.voter, row.value, row.at, row.at]))
+    )
+  }
+  for (let start = 0; start < meToos.length; start += 20) {
+    const chunk = meToos.slice(start, start + 20)
+    statements.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO me_toos (post_id, voter_id, created_at) VALUES ${chunk
+            .map(() => '(?, ?, ?)')
+            .join(', ')}`
+        )
+        .bind(...chunk.flatMap((row) => [row.postId, row.voter, row.at]))
+    )
+  }
+  for (const post of SAMPLE_POSTS) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE posts SET
+             severity_sum = (SELECT COALESCE(SUM(value), 0) FROM ratings WHERE post_id = posts.id AND ? = 'problem'),
+             severity_count = (SELECT COUNT(*) FROM ratings WHERE post_id = posts.id AND ? = 'problem'),
+             good_count = (SELECT COUNT(*) FROM ratings WHERE post_id = posts.id AND value = 1 AND ? = 'idea'),
+             not_good_count = (SELECT COUNT(*) FROM ratings WHERE post_id = posts.id AND value = 0 AND ? = 'idea')
+           WHERE id = ? AND is_sample = 1`
+        )
+        .bind(post.kind, post.kind, post.kind, post.kind, post.id)
+    )
+  }
+  if (statements.length) await db.batch(statements)
 }
 
 // ---------- Helpers ----------

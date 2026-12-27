@@ -17,9 +17,24 @@ const FILTER_LABELS = {
   low: 'Under 50%',
   unrated: 'Not rated yet',
 }
-const SORT_LABELS = { new: 'Newest first', top: 'Top rated', rated: 'Most rated' }
-const SORT_VALUES = new Set(['new', 'top', 'rated'])
+const SORT_LABELS = { new: 'Newest first', old: 'Oldest first', top: 'Top rated', rated: 'Most rated' }
+const SORT_VALUES = new Set(['new', 'old', 'top', 'rated'])
 const FILTER_VALUES = new Set(['all', 'high', 'mid', 'low', 'unrated'])
+const ADDED_LABELS = {
+  any: 'Any time',
+  week: 'Last 7 days',
+  month: 'Last 30 days',
+  older: 'Older than 30 days',
+}
+const ADDED_VALUES = new Set(['any', 'week', 'month', 'older'])
+const LINKED_LABELS = {
+  any: 'Any',
+  with: 'Has linked fixes',
+  without: 'No link yet',
+}
+const LINKED_VALUES = new Set(['any', 'with', 'without'])
+const DAY_MS = 86_400_000
+const PAGE_SIZE = 10
 const VOTER_KEY = 'common-inbox-voter-v1'
 const VOTER_RE = /^[A-Za-z0-9-]{16,64}$/
 const POST_ID_RE = /^[A-Za-z0-9-]{1,64}$/
@@ -29,7 +44,32 @@ const MAX_SAVED_REPORTS = 300
 const FIX_EXPAND_LIMIT = 2
 
 function freshView() {
-  return { sort: 'new', ratingFilter: 'all', query: '' }
+  return {
+    sort: 'new',
+    ratingFilter: 'all',
+    place: '',
+    added: 'any',
+    linked: 'any',
+    query: '',
+    page: 1,
+  }
+}
+
+function resetFilters(view) {
+  view.ratingFilter = 'all'
+  view.place = ''
+  view.added = 'any'
+  view.linked = 'any'
+  view.query = ''
+}
+
+function hasActiveFilters(view) {
+  return (
+    view.ratingFilter !== 'all' ||
+    view.place !== '' ||
+    view.added !== 'any' ||
+    view.linked !== 'any'
+  )
 }
 
 const state = {
@@ -62,6 +102,16 @@ const clearFiltersBtn = $('#clear-filters')
 const inboxTitle = $('#inbox-title')
 const sortSelect = $('#sort-select')
 const ratingFilterSelect = $('#rating-filter')
+const placeSelect = $('#place-filter')
+const addedSelect = $('#added-filter')
+const linkedSelect = $('#linked-filter')
+const filterFields = $$('.filter-field')
+const pagerEl = $('#pager')
+const pagerInfo = $('#pager-info')
+const pagerPrev = $('#pager-prev')
+const pagerNext = $('#pager-next')
+const pagerPages = $('#pager-pages')
+const inboxEl = $('#inbox')
 const shuffleBtn = $('#shuffle-btn')
 const searchInput = $('#search-input')
 const searchWrap = $('#search-wrap')
@@ -74,9 +124,6 @@ const trendProblemsEl = $('#trend-problems')
 const trendIdeasEl = $('#trend-ideas')
 const trendProblemsEmpty = $('#trend-problems-empty')
 const trendIdeasEmpty = $('#trend-ideas-empty')
-const statProblems = $('#stat-problems')
-const statIdeas = $('#stat-ideas')
-const statFixes = $('#stat-fixes')
 const composeDialog = $('#compose-dialog')
 const composeForm = $('#compose-form')
 const composeSubmit = $('#compose-submit')
@@ -158,8 +205,12 @@ function writeUrl() {
   if (state.activeKind !== 'problem') params.set('kind', state.activeKind)
   if (view.sort !== 'new') params.set('sort', view.sort)
   if (view.ratingFilter !== 'all') params.set('rating', view.ratingFilter)
+  if (view.place) params.set('place', view.place)
+  if (view.added !== 'any') params.set('added', view.added)
+  if (view.linked !== 'any') params.set('linked', view.linked)
   const query = view.query.trim()
   if (query) params.set('q', query)
+  if (view.page > 1) params.set('page', String(view.page))
   if (linkedPostId) params.set('post', linkedPostId)
   const search = params.toString()
   const next = `${location.pathname}${search ? `?${search}` : ''}${location.hash}`
@@ -179,7 +230,14 @@ function readUrl() {
   if (SORT_VALUES.has(sort)) view.sort = sort
   const rating = params.get('rating')
   if (FILTER_VALUES.has(rating)) view.ratingFilter = rating
+  view.place = (params.get('place') || '').trim().slice(0, 80)
+  const added = params.get('added')
+  if (ADDED_VALUES.has(added)) view.added = added
+  const linked = params.get('linked')
+  if (LINKED_VALUES.has(linked)) view.linked = linked
   view.query = (params.get('q') || '').slice(0, 200)
+  const page = Number(params.get('page'))
+  if (Number.isInteger(page) && page > 1) view.page = Math.min(page, 999)
 
   const post = params.get('post')
   linkedPostId = post && POST_ID_RE.test(post) ? post : ''
@@ -203,6 +261,26 @@ function totalVotes(post) {
 
 function byNewest(a, b) {
   return b.createdAt.localeCompare(a.createdAt) || String(b.id).localeCompare(String(a.id))
+}
+
+function byOldest(a, b) {
+  return a.createdAt.localeCompare(b.createdAt) || String(a.id).localeCompare(String(b.id))
+}
+
+function hasLinkedFix(post) {
+  if (post.kind === 'problem') {
+    return state.posts.some((item) => item.kind === 'idea' && item.fixFor === post.id)
+  }
+  return Boolean(
+    post.fixFor && state.posts.some((item) => item.kind === 'problem' && item.id === post.fixFor)
+  )
+}
+
+function linkedFilterLabel(value) {
+  if (state.activeKind === 'problem') {
+    return value === 'with' ? 'Has linked fixes' : 'No fix linked yet'
+  }
+  return value === 'with' ? 'Linked to a problem' : 'Not linked yet'
 }
 
 function matchesRatingFilter(post) {
@@ -229,10 +307,41 @@ function matchesQuery(post) {
   )
 }
 
-function getVisiblePosts() {
-  const posts = state.posts.filter(
-    (post) => post.kind === state.activeKind && matchesRatingFilter(post) && matchesQuery(post)
+function matchesPlace(post) {
+  const place = currentView().place
+  return !place || post.country === place
+}
+
+function matchesAdded(post) {
+  const added = currentView().added
+  if (added === 'any') return true
+  const created = new Date(post.createdAt).getTime()
+  if (!Number.isFinite(created)) return false
+  const age = Date.now() - created
+  if (added === 'week') return age <= 7 * DAY_MS
+  if (added === 'month') return age <= 30 * DAY_MS
+  if (added === 'older') return age > 30 * DAY_MS
+  return true
+}
+
+function matchesLinked(post) {
+  const linked = currentView().linked
+  if (linked === 'any') return true
+  return linked === 'with' ? hasLinkedFix(post) : !hasLinkedFix(post)
+}
+
+function matchesFilters(post) {
+  return (
+    matchesRatingFilter(post) &&
+    matchesPlace(post) &&
+    matchesAdded(post) &&
+    matchesLinked(post) &&
+    matchesQuery(post)
   )
+}
+
+function getVisiblePosts() {
+  const posts = state.posts.filter((post) => post.kind === state.activeKind && matchesFilters(post))
   const sort = currentView().sort
   return posts.sort((a, b) => {
     if (sort === 'top') {
@@ -241,8 +350,21 @@ function getVisiblePosts() {
     if (sort === 'rated') {
       return totalVotes(b) - totalVotes(a) || ratingValue(b) - ratingValue(a) || byNewest(a, b)
     }
+    if (sort === 'old') return byOldest(a, b)
     return byNewest(a, b)
   })
+}
+
+function paginate(posts, page) {
+  const pageCount = Math.max(1, Math.ceil(posts.length / PAGE_SIZE))
+  const current = Math.min(Math.max(1, Math.floor(Number(page)) || 1), pageCount)
+  const start = (current - 1) * PAGE_SIZE
+  return { pageCount, current, start, items: posts.slice(start, start + PAGE_SIZE) }
+}
+
+function pageForPost(post) {
+  const index = getVisiblePosts().findIndex((item) => item.id === post.id)
+  return index < 0 ? 1 : Math.floor(index / PAGE_SIZE) + 1
 }
 
 function getTrending(kind) {
@@ -641,15 +763,15 @@ async function handleComposeSubmit(event) {
     state.activeKind = KINDS[post.kind] ? post.kind : 'problem'
     const view = currentView()
     view.sort = 'new'
-    view.ratingFilter = 'all'
-    view.query = ''
+    resetFilters(view)
+    view.page = 1
     linkedPostId = post.id
     composeForm.reset()
     populateFixOptions('')
     syncFixField()
     syncCounters()
     composeDialog.close()
-    renderFeed()
+    renderFeed({ animate: 'fade' })
     writeUrl()
 
     const message = `In the box! Added to ${KINDS[state.activeKind].label}.`
@@ -681,50 +803,211 @@ function summarySep() {
   return el
 }
 
+const FEED_CONTROLS = [
+  searchInput,
+  sortSelect,
+  ratingFilterSelect,
+  placeSelect,
+  addedSelect,
+  linkedSelect,
+]
+
+function setFeedControlsDisabled(disabled) {
+  for (const control of FEED_CONTROLS) control.disabled = disabled
+}
+
+// Places come from the posts in the current inbox; the chosen place is kept unless it disappears.
+function syncPlaceOptions(view) {
+  const places = Array.from(
+    new Set(
+      state.posts
+        .filter((post) => post.kind === state.activeKind && post.country)
+        .map((post) => post.country)
+    )
+  ).sort((a, b) => a.localeCompare(b))
+  const signature = places.join('\n')
+  if (placeSelect.dataset.options !== signature) {
+    placeSelect.dataset.options = signature
+    const fragment = document.createDocumentFragment()
+    const all = document.createElement('option')
+    all.value = ''
+    all.textContent = 'All places'
+    fragment.appendChild(all)
+    for (const place of places) {
+      const option = document.createElement('option')
+      option.value = place
+      option.textContent = place
+      fragment.appendChild(option)
+    }
+    placeSelect.replaceChildren(fragment)
+  }
+  const previous = view.place
+  if (view.place && !places.includes(view.place)) view.place = ''
+  if (placeSelect.value !== view.place) placeSelect.value = view.place
+  return previous !== view.place
+}
+
+function syncFilterFields(view) {
+  const active = {
+    place: view.place !== '',
+    rating: view.ratingFilter !== 'all',
+    sort: view.sort !== 'new',
+    added: view.added !== 'any',
+    linked: view.linked !== 'any',
+  }
+  for (const field of filterFields) {
+    field.classList.toggle('is-active', Boolean(active[field.dataset.filter]))
+  }
+  for (const option of $$('option', linkedSelect)) {
+    if (option.value === 'with' || option.value === 'without') {
+      option.textContent = linkedFilterLabel(option.value)
+    }
+  }
+}
+
 function syncControls() {
   const view = currentView()
+  let urlChanged = false
   if (sortSelect.value !== view.sort) sortSelect.value = view.sort
   if (ratingFilterSelect.value !== view.ratingFilter) ratingFilterSelect.value = view.ratingFilter
+  if (addedSelect.value !== view.added) addedSelect.value = view.added
+  if (linkedSelect.value !== view.linked) linkedSelect.value = view.linked
+  if (!state.loading && !state.error) urlChanged = syncPlaceOptions(view)
+  else if (placeSelect.value !== view.place) placeSelect.value = view.place
   if (searchInput.value !== view.query) searchInput.value = view.query
   searchClear.hidden = view.query.trim().length === 0
   searchWrap.classList.toggle('has-value', searchInput.value !== '')
   const placeholder = state.activeKind === 'problem' ? 'Search problems…' : 'Search ideas…'
   if (searchInput.placeholder !== placeholder) searchInput.placeholder = placeholder
+  syncFilterFields(view)
+  return urlChanged
 }
 
-function renderFeed() {
+function pageItems(current, count) {
+  if (count <= 7) return Array.from({ length: count }, (_, index) => index + 1)
+  const pages = Array.from(new Set([1, current - 1, current, current + 1, count]))
+    .filter((page) => page >= 1 && page <= count)
+    .sort((a, b) => a - b)
+  const items = []
+  let previous = 0
+  for (const page of pages) {
+    if (previous && page - previous > 1) items.push('gap')
+    items.push(page)
+    previous = page
+  }
+  return items
+}
+
+function renderPager(pagination, totalVisible) {
+  const { pageCount, current, start, items } = pagination
+  if (pageCount <= 1) {
+    pagerEl.hidden = true
+    return
+  }
+  pagerEl.hidden = false
+  const from = start + 1
+  const to = start + items.length
+  pagerInfo.textContent = `Page ${current} of ${pageCount} · Showing ${from}–${to} of ${totalVisible}`
+  pagerPrev.disabled = current <= 1
+  pagerNext.disabled = current >= pageCount
+  const fragment = document.createDocumentFragment()
+  for (const item of pageItems(current, pageCount)) {
+    const cell = document.createElement('li')
+    if (item === 'gap') {
+      cell.className = 'pager-gap'
+      cell.setAttribute('aria-hidden', 'true')
+      cell.textContent = '…'
+    } else {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'pager-page'
+      button.dataset.page = String(item)
+      button.textContent = String(item)
+      button.setAttribute('aria-label', `Page ${item}${item === current ? ', current page' : ''}`)
+      if (item === current) button.setAttribute('aria-current', 'page')
+      cell.appendChild(button)
+    }
+    fragment.appendChild(cell)
+  }
+  pagerPages.replaceChildren(fragment)
+}
+
+// Cards ease in one after another when the page, tab or filter view changes.
+function animateCard(card, index, animate) {
+  if (!animate || prefersReducedMotion()) return
+  const direction = animate === 'next' || animate === 'prev' ? animate : 'fade'
+  const className = `page-enter-${direction}`
+  card.classList.add('page-enter', className)
+  card.style.setProperty('--enter-index', String(Math.min(index, 8)))
+  card.addEventListener('animationend', () => card.classList.remove('page-enter', className), {
+    once: true,
+  })
+}
+
+function scrollToInboxTop() {
+  inboxEl.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })
+}
+
+function onFilterChange() {
+  currentView().page = 1
+  linkedPostId = ''
+  renderFeed({ animate: 'fade' })
+  writeUrl()
+  announceSummary()
+}
+
+function goToPage(page, options = {}) {
+  const view = currentView()
+  const target = paginate(getVisiblePosts(), page).current
+  if (target === view.page) return
+  const direction = target > view.page ? 'next' : 'prev'
+  view.page = target
+  linkedPostId = ''
+  renderFeed({ animate: direction })
+  writeUrl()
+  srAnnouncer.textContent = `${pagerInfo.textContent}. ${feedSummary.textContent}`
+  if (options.scroll !== false) scrollToInboxTop()
+  if (options.source) {
+    const active = $('.pager-page[aria-current="page"]', pagerPages)
+    if (options.source.isConnected && !options.source.disabled) {
+      options.source.focus({ preventScroll: true })
+    } else if (active) {
+      active.focus({ preventScroll: true })
+    }
+  }
+}
+
+function renderFeed(options = {}) {
   const view = currentView()
   for (const tab of inboxTabs) {
     tab.setAttribute('aria-pressed', String(tab.dataset.kind === state.activeKind))
   }
   inboxTitle.textContent = state.activeKind === 'problem' ? 'Problems inbox' : 'Ideas inbox'
-  syncControls()
-  updateCounts()
+  const placePruned = syncControls()
+  if (placePruned) writeUrl()
   listEl.textContent = ''
   renderTrending()
 
   if (state.loading) {
-    searchInput.disabled = true
+    setFeedControlsDisabled(true)
     feedStatus.hidden = false
     errorState.hidden = true
     emptyState.hidden = true
     listEl.hidden = true
+    pagerEl.hidden = true
     clearFiltersBtn.hidden = true
     feedSummary.textContent = 'Opening the box…'
-    sortSelect.disabled = true
-    ratingFilterSelect.disabled = true
     return
   }
 
-  sortSelect.disabled = false
-  ratingFilterSelect.disabled = false
-  searchInput.disabled = false
+  setFeedControlsDisabled(false)
 
   if (state.error) {
     feedStatus.hidden = true
     errorState.hidden = false
     emptyState.hidden = true
     listEl.hidden = true
+    pagerEl.hidden = true
     clearFiltersBtn.hidden = true
     feedSummary.textContent = 'Inbox unavailable'
     errorText.textContent = state.error
@@ -735,14 +1018,21 @@ function renderFeed() {
   errorState.hidden = true
 
   const kindInfo = KINDS[state.activeKind]
-  const posts = getVisiblePosts()
+  const allVisible = getVisiblePosts()
+  const pagination = paginate(allVisible, view.page)
+  if (pagination.current !== view.page) {
+    view.page = pagination.current
+    writeUrl()
+  }
+  const posts = pagination.items
   const total = state.posts.filter((post) => post.kind === state.activeKind).length
 
   const query = view.query.trim()
-  const filtering = view.ratingFilter !== 'all'
+  const filtering = hasActiveFilters(view)
+  const narrowed = Boolean(query || filtering)
   const sortLabel = SORT_LABELS[view.sort] || SORT_LABELS.new
   const totalNoun = total === 1 ? kindInfo.one : kindInfo.many
-  if (!query && !filtering) {
+  if (!narrowed) {
     if (total === 0) {
       feedSummary.textContent = `No ${kindInfo.many} yet`
     } else {
@@ -756,10 +1046,13 @@ function renderFeed() {
   } else {
     const parts = []
     if (query) parts.push(`Search: “${query}”`)
-    if (filtering) parts.push(FILTER_LABELS[view.ratingFilter])
+    if (view.ratingFilter !== 'all') parts.push(FILTER_LABELS[view.ratingFilter])
+    if (view.place) parts.push(`Place: ${view.place}`)
+    if (view.added !== 'any') parts.push(`Added: ${ADDED_LABELS[view.added]}`)
+    if (view.linked !== 'any') parts.push(linkedFilterLabel(view.linked))
     feedSummary.replaceChildren(
       'Showing ',
-      summaryStrong(formatNumber(posts.length)),
+      summaryStrong(formatNumber(allVisible.length)),
       ` of ${formatNumber(total)} ${totalNoun}`,
       summarySep(),
       parts.join(' · '),
@@ -768,11 +1061,12 @@ function renderFeed() {
     )
   }
 
-  if (posts.length === 0) {
+  if (allVisible.length === 0) {
     emptyState.hidden = false
     listEl.hidden = true
+    pagerEl.hidden = true
     clearFiltersBtn.hidden = true
-    emptyClearBtn.hidden = !(query || filtering)
+    emptyClearBtn.hidden = !narrowed
     if (total === 0) {
       emptyTitle.textContent = 'This box is empty'
       emptyText.textContent =
@@ -782,8 +1076,8 @@ function renderFeed() {
     } else {
       emptyTitle.textContent = 'No matches here'
       emptyText.textContent = query
-        ? 'Try another word, loosen the rating filter, or drop something new in the box.'
-        : 'Loosen the rating filter, or drop something new in the box.'
+        ? 'Try another word, loosen a filter, or drop something new in the box.'
+        : 'Loosen a filter, or drop something new in the box.'
     }
     return
   }
@@ -791,11 +1085,16 @@ function renderFeed() {
   emptyState.hidden = true
   listEl.hidden = false
   emptyClearBtn.hidden = true
-  clearFiltersBtn.hidden = !(query || filtering)
+  clearFiltersBtn.hidden = !narrowed
 
   const fragment = document.createDocumentFragment()
-  for (const post of posts) fragment.appendChild(buildPostCard(post))
+  posts.forEach((post, index) => {
+    const card = buildPostCard(post)
+    animateCard(card, index, options.animate)
+    fragment.appendChild(card)
+  })
   listEl.appendChild(fragment)
+  renderPager(pagination, allVisible.length)
 }
 
 function buildPostCard(post) {
@@ -1057,25 +1356,6 @@ function makeFixChip({ text, targetId, ariaLabel, action = '', iconName = 'wrenc
   return button
 }
 
-function updateCounts() {
-  const counts = { problem: 0, idea: 0 }
-  for (const post of state.posts) {
-    if (Object.prototype.hasOwnProperty.call(counts, post.kind)) counts[post.kind] += 1
-  }
-  for (const tab of inboxTabs) {
-    $('.tab-count', tab).textContent = formatNumber(counts[tab.dataset.kind] || 0)
-  }
-  const linkedFixes = state.posts.filter(
-    (post) =>
-      post.kind === 'idea' &&
-      post.fixFor &&
-      state.posts.some((item) => item.id === post.fixFor && item.kind === 'problem')
-  ).length
-  statProblems.textContent = formatNumber(counts.problem)
-  statIdeas.textContent = formatNumber(counts.idea)
-  statFixes.textContent = formatNumber(linkedFixes)
-}
-
 function renderTrending() {
   renderTrendGroup('problem', trendProblemsEl, trendProblemsEmpty)
   renderTrendGroup('idea', trendIdeasEl, trendIdeasEmpty)
@@ -1159,13 +1439,13 @@ function renderTrendGroup(kind, listEl, emptyEl) {
 function openPost(post, options = {}) {
   state.activeKind = post.kind
   const view = currentView()
-  const visibleHere = matchesRatingFilter(post) && matchesQuery(post)
+  const visibleHere = matchesFilters(post)
   if (!options.initial || !visibleHere) {
-    view.query = ''
-    view.ratingFilter = 'all'
+    resetFilters(view)
   }
   if (options.top) view.sort = 'top'
   linkedPostId = post.id
+  view.page = pageForPost(post)
   renderFeed()
   writeUrl()
 
@@ -1216,10 +1496,10 @@ function announceSummary(prefix = '') {
 
 function clearFilters() {
   const view = currentView()
-  view.query = ''
-  view.ratingFilter = 'all'
+  resetFilters(view)
+  view.page = 1
   linkedPostId = ''
-  renderFeed()
+  renderFeed({ animate: 'fade' })
   writeUrl()
   searchInput.focus()
   srAnnouncer.textContent = 'Search and filters cleared.'
@@ -1281,9 +1561,9 @@ function surpriseMe(button) {
   const post = pool[Math.floor(Math.random() * pool.length)]
   state.activeKind = kind
   const view = currentView()
-  view.ratingFilter = 'all'
-  view.query = ''
+  resetFilters(view)
   linkedPostId = post.id
+  view.page = pageForPost(post)
   renderFeed()
   writeUrl()
 
@@ -1463,8 +1743,9 @@ function bindEvents() {
       const kind = tab.dataset.kind
       if (!KINDS[kind] || state.activeKind === kind) return
       state.activeKind = kind
+      currentView().page = 1
       linkedPostId = ''
-      renderFeed()
+      renderFeed({ animate: 'fade' })
       writeUrl()
       announceSummary(`${KINDS[kind].label} inbox. `)
     })
@@ -1472,20 +1753,38 @@ function bindEvents() {
 
   sortSelect.addEventListener('change', () => {
     currentView().sort = SORT_VALUES.has(sortSelect.value) ? sortSelect.value : 'new'
-    linkedPostId = ''
-    renderFeed()
-    writeUrl()
-    announceSummary()
+    onFilterChange()
   })
 
   ratingFilterSelect.addEventListener('change', () => {
     currentView().ratingFilter = FILTER_VALUES.has(ratingFilterSelect.value)
       ? ratingFilterSelect.value
       : 'all'
-    linkedPostId = ''
-    renderFeed()
-    writeUrl()
-    announceSummary()
+    onFilterChange()
+  })
+
+  placeSelect.addEventListener('change', () => {
+    currentView().place = placeSelect.value.slice(0, 80)
+    onFilterChange()
+  })
+
+  addedSelect.addEventListener('change', () => {
+    currentView().added = ADDED_VALUES.has(addedSelect.value) ? addedSelect.value : 'any'
+    onFilterChange()
+  })
+
+  linkedSelect.addEventListener('change', () => {
+    currentView().linked = LINKED_VALUES.has(linkedSelect.value) ? linkedSelect.value : 'any'
+    onFilterChange()
+  })
+
+  pagerEl.addEventListener('click', (event) => {
+    const button = event.target instanceof Element ? event.target.closest('button') : null
+    if (!button || !pagerEl.contains(button) || button.disabled) return
+    const view = currentView()
+    if (button === pagerPrev) goToPage(view.page - 1, { source: button })
+    else if (button === pagerNext) goToPage(view.page + 1, { source: button })
+    else if (button.dataset.page) goToPage(Number(button.dataset.page), { source: button })
   })
 
   for (const button of $$('[data-open-compose]')) {
@@ -1531,12 +1830,23 @@ function bindEvents() {
   emptyClearBtn.addEventListener('click', clearFilters)
   clearFiltersBtn.addEventListener('click', clearFilters)
 
+  const toTopBtn = $('#to-top')
+  if (toTopBtn) {
+    toTopBtn.addEventListener('click', () => {
+      const keyboard = toTopBtn.matches(':focus-visible')
+      window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+      if (keyboard) $('.brand')?.focus({ preventScroll: true })
+    })
+  }
+
   for (const radio of $$('input[name="kind"]', composeForm)) {
     radio.addEventListener('change', syncFixField)
   }
 
   searchInput.addEventListener('input', () => {
-    currentView().query = searchInput.value
+    const view = currentView()
+    view.query = searchInput.value
+    view.page = 1
     linkedPostId = ''
     renderFeed()
     writeUrl()
@@ -1545,7 +1855,9 @@ function bindEvents() {
   searchInput.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || !searchInput.value) return
     event.preventDefault()
-    currentView().query = ''
+    const view = currentView()
+    view.query = ''
+    view.page = 1
     searchInput.value = ''
     linkedPostId = ''
     renderFeed()
@@ -1568,7 +1880,9 @@ function bindEvents() {
   })
 
   searchClear.addEventListener('click', () => {
-    currentView().query = ''
+    const view = currentView()
+    view.query = ''
+    view.page = 1
     searchInput.value = ''
     linkedPostId = ''
     renderFeed()
@@ -1643,7 +1957,9 @@ function bindEvents() {
 
   window.addEventListener('popstate', () => {
     readUrl()
-    renderFeed()
+    const linked = linkedPostId ? state.posts.find((post) => post.id === linkedPostId) : null
+    if (linked) openPost(linked, { initial: true })
+    else renderFeed({ animate: 'fade' })
   })
 }
 

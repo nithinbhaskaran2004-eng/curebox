@@ -18,6 +18,7 @@
       <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
       <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></symbol>
       <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></symbol>
+      <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></symbol>
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></symbol>
       <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></symbol>
@@ -40,6 +41,10 @@
       <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h6" /></symbol>
       <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2.5l2.1 6.2 6.2 2.1-6.2 2.1L12 19.1l-2.1-6.2-6.2-2.1 6.2-2.1L12 2.5Z" fill="currentColor" stroke="none" /></symbol>
       <symbol id="i-empty" viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="2.5" /><path d="M9 8V6.5A1.5 1.5 0 0 1 10.5 5h3A1.5 1.5 0 0 1 15 6.5V8" /><path d="M12 11v5M9.5 13.5h5" /></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></symbol>
+      <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></symbol>
+      <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16" /><path d="M7.5 20v-5" /><path d="M12 20V9" /><path d="M16.5 20v-7.5" /></symbol>
     </svg>
 
     <a class="skip-link" href="#inbox">Skip to the board</a>
@@ -74,8 +79,12 @@
           <a href="#inbox">The board</a>
           <a href="#trending">Trending</a>
           <a href="#how">How it works</a>
+          <a href="/stats">Stats</a>
         </nav>
         <div class="header-actions">
+          <a class="icon-btn stats-shortcut" href="/stats" aria-label="Board stats" title="Board stats">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chart" /></svg>
+          </a>
           <button class="icon-btn" type="button" id="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode">
             <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-moon" /></svg>
             <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sun" /></svg>
@@ -104,11 +113,6 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down" /></svg>
             </a>
           </div>
-          <p class="hero-stats">
-            <span class="stat"><strong id="stat-problems">0</strong> problems</span><span class="dot" aria-hidden="true"></span>
-            <span class="stat"><strong id="stat-ideas">0</strong> ideas</span><span class="dot" aria-hidden="true"></span>
-            <span class="stat"><strong id="stat-fixes">0</strong> linked fixes</span>
-          </p>
         </div>
 
         <aside class="how-card" id="how" aria-label="How Curebox works">
@@ -134,46 +138,87 @@
             <div class="tab-switch" role="group" aria-label="Choose an inbox">
               <button class="tab inbox-tab" type="button" data-kind="problem" aria-pressed="true">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-alert" /></svg>
-                Problems<span class="tab-count" id="tab-count-problem">0</span>
+                Problems
               </button>
               <button class="tab inbox-tab" type="button" data-kind="idea" aria-pressed="false">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bulb" /></svg>
-                Ideas<span class="tab-count" id="tab-count-idea">0</span>
+                Ideas
               </button>
             </div>
           </div>
 
-          <div class="deck" role="search">
-            <div class="search" id="search-wrap">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search" /></svg>
-              <label class="sr-only" for="search-input">Search this inbox</label>
-              <input id="search-input" type="search" autocomplete="off" placeholder="Search problems…" aria-controls="post-list" />
-              <kbd aria-hidden="true">/</kbd>
-              <button class="search-clear" type="button" id="search-clear" hidden>Clear</button>
+          <div class="deck">
+            <div class="deck-top">
+              <div class="search" id="search-wrap" role="search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-search" /></svg>
+                <label class="sr-only" for="search-input">Search this inbox</label>
+                <input id="search-input" type="search" autocomplete="off" placeholder="Search problems…" aria-controls="post-list" />
+                <kbd aria-hidden="true">/</kbd>
+                <button class="search-clear" type="button" id="search-clear" hidden>Clear</button>
+              </div>
+              <button class="shuffle" type="button" id="shuffle-btn" aria-label="Surprise me: jump to a random post in this inbox" title="Surprise me">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shuffle" /></svg>
+              </button>
             </div>
-            <label class="select">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sliders" /></svg>
-              <span class="sr-only">Filter by rating</span>
-              <select id="rating-filter">
-                <option value="all">All ratings</option>
-                <option value="high">80% and up</option>
-                <option value="mid">50% to 79%</option>
-                <option value="low">Under 50%</option>
-                <option value="unrated">Not rated yet</option>
-              </select>
-            </label>
-            <label class="select">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sort" /></svg>
-              <span class="sr-only">Sort posts</span>
-              <select id="sort-select">
-                <option value="new">Newest first</option>
-                <option value="top">Top rated</option>
-                <option value="rated">Most rated</option>
-              </select>
-            </label>
-            <button class="shuffle" type="button" id="shuffle-btn" aria-label="Surprise me: jump to a random post in this inbox" title="Surprise me">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shuffle" /></svg>
-            </button>
+            <div class="filter-panel" id="filter-panel" role="group" aria-label="Filter and sort posts">
+              <label class="filter-field" data-filter="place">
+                <span class="filter-label">Place</span>
+                <span class="filter-control">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin" /></svg>
+                  <select id="place-filter" aria-label="Filter by place">
+                    <option value="">All places</option>
+                  </select>
+                </span>
+              </label>
+              <label class="filter-field" data-filter="rating">
+                <span class="filter-label">Rating</span>
+                <span class="filter-control">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sliders" /></svg>
+                  <select id="rating-filter" aria-label="Filter by rating">
+                    <option value="all">All ratings</option>
+                    <option value="high">80% and up</option>
+                    <option value="mid">50% to 79%</option>
+                    <option value="low">Under 50%</option>
+                    <option value="unrated">Not rated yet</option>
+                  </select>
+                </span>
+              </label>
+              <label class="filter-field" data-filter="sort">
+                <span class="filter-label">Sort</span>
+                <span class="filter-control">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sort" /></svg>
+                  <select id="sort-select" aria-label="Sort posts">
+                    <option value="new">Newest first</option>
+                    <option value="old">Oldest first</option>
+                    <option value="top">Top rated</option>
+                    <option value="rated">Most rated</option>
+                  </select>
+                </span>
+              </label>
+              <label class="filter-field" data-filter="added">
+                <span class="filter-label">Added</span>
+                <span class="filter-control">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-clock" /></svg>
+                  <select id="added-filter" aria-label="Filter by when it was added">
+                    <option value="any">Any time</option>
+                    <option value="week">Last 7 days</option>
+                    <option value="month">Last 30 days</option>
+                    <option value="older">Older than 30 days</option>
+                  </select>
+                </span>
+              </label>
+              <label class="filter-field" data-filter="linked">
+                <span class="filter-label">Fix link</span>
+                <span class="filter-control">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wrench" /></svg>
+                  <select id="linked-filter" aria-label="Filter by linked fix">
+                    <option value="any">Any</option>
+                    <option value="with">Has linked fixes</option>
+                    <option value="without">No link yet</option>
+                  </select>
+                </span>
+              </label>
+            </div>
           </div>
 
           <div class="feed-bar">
@@ -195,10 +240,25 @@
 
           <div class="post-list" id="post-list"></div>
 
+          <nav class="pager" id="pager" aria-label="Board pages" hidden>
+            <p class="pager-info" id="pager-info">Page 1 of 3</p>
+            <div class="pager-controls">
+              <button class="pager-step" type="button" id="pager-prev">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron-left" /></svg>
+                <span class="pager-step-label">Previous</span>
+              </button>
+              <ol class="pager-pages" id="pager-pages"></ol>
+              <button class="pager-step" type="button" id="pager-next">
+                <span class="pager-step-label">Next</span>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chevron-right" /></svg>
+              </button>
+            </div>
+          </nav>
+
           <div class="empty" id="empty-state" hidden>
             <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-empty" /></svg></span>
             <h3 id="empty-title">No matches here</h3>
-            <p id="empty-text">Nothing on this board fits that search and filter combo.</p>
+            <p id="empty-text">Nothing on this board fits that search and filter combo. Loosen a filter, or drop something new in the box.</p>
             <div class="empty-actions">
               <button class="btn btn-primary" type="button" id="empty-clear-btn">Clear search &amp; filters</button>
               <button class="btn btn-ghost" type="button" data-open-compose>Drop yours in</button>
@@ -244,12 +304,10 @@
     <footer class="site-footer">
       <div class="wrap footer-inner">
         <span class="footer-brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#i-logo" /></svg></span>Curebox</span>
-        <span>Problems in. Ideas out. No account needed.</span>
-        <div class="footer-links">
-          <a href="#inbox">The board</a>
-          <a href="#trending">Trending</a>
-          <a href="#how">How it works</a>
-        </div>
+        <button class="to-top" type="button" id="to-top" aria-label="Back to top">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up" /></svg>
+          Back to top
+        </button>
       </div>
     </footer>
 
