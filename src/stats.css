@@ -183,6 +183,11 @@ html[data-theme='dark'] .stats-page {
   grid-column: span 6; min-width: 0; display: flex; flex-direction: column;
   padding: 22px 22px 18px; border-radius: 24px; background: var(--surface);
   border: 1.5px solid var(--line); box-shadow: var(--shadow-md); scroll-margin-top: 88px;
+  transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.2, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+}
+.panel:hover {
+  transform: translateY(-3px); border-color: var(--line-2);
+  box-shadow: 0 4px 8px rgba(14, 41, 65, 0.05), 0 26px 50px -24px rgba(14, 41, 65, 0.32);
 }
 .panel-regions, .panel-severity, .panel-weeks { grid-column: span 7; }
 .panel-fixes, .panel-ideas, .panel-board { grid-column: span 5; }
@@ -201,7 +206,9 @@ html[data-theme='dark'] .stats-page {
   background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2);
   font-family: var(--mono); font-size: 0.6rem; font-weight: 700; letter-spacing: 0.06em;
   text-transform: uppercase; white-space: nowrap;
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 }
+.panel:hover .panel-badge { background: var(--denim-soft); border-color: var(--denim); color: var(--denim-deep); }
 .panel-foot { margin: 11px 0 0; font-size: 0.82rem; line-height: 1.5; color: var(--ink-2); }
 .chart-caption {
   margin: 14px 0 0; padding-top: 11px; border-top: 1.5px dashed var(--line);

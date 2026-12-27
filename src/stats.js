@@ -4,6 +4,7 @@ import '@fontsource/space-mono/400.css'
 import '@fontsource/space-mono/700.css'
 import './style.css'
 import './stats.css'
+import { initSectionGlow } from './section-glow.js'
 
 const THEME_KEY = 'curebox-theme'
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -1309,4 +1310,5 @@ function bindEvents() {
 
 initTheme()
 bindEvents()
+initSectionGlow(prefersReducedMotion)
 loadStats()

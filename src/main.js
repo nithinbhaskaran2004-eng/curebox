@@ -3,6 +3,7 @@ import '@fontsource-variable/space-grotesk'
 import '@fontsource/space-mono/400.css'
 import '@fontsource/space-mono/700.css'
 import './style.css'
+import { initSectionGlow } from './section-glow.js'
 
 const KINDS = {
   problem: { label: 'Problems', one: 'problem', many: 'problems', badge: 'Problem' },
@@ -1969,4 +1970,5 @@ syncControls()
 syncCounters()
 initTheme()
 bindEvents()
+initSectionGlow(prefersReducedMotion)
 loadPosts()
