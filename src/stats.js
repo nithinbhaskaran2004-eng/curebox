@@ -1186,15 +1186,23 @@ async function loadStats() {
     setView('loading')
   }
   try {
-    const data = await requestJson('/api/posts', {
-      headers: { Accept: 'application/json' },
-      cache: 'no-store',
-    })
-    if (!Array.isArray(data.posts)) {
-      throw new Error('The board sent an unexpected reply. Please try again.')
+    const posts = []
+    let offset = 0
+    for (let page = 0; page < 6; page += 1) {
+      const data = await requestJson(`/api/posts?limit=100&offset=${offset}`, {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+      })
+      if (!data || !Array.isArray(data.posts)) {
+        throw new Error('The board sent an unexpected reply. Please try again.')
+      }
+      posts.push(...data.posts)
+      if (!data.pagination || !data.pagination.hasMore) break
+      offset += data.posts.length
+      if (data.posts.length === 0) break
     }
     const refreshed = Boolean(state.stats)
-    applyStats(data.posts)
+    applyStats(posts)
     els.updated.textContent = refreshed ? `Updated at ${timeLabel()}` : 'Updated just now'
     if (refreshed) announce('Stats refreshed.')
   } catch (error) {

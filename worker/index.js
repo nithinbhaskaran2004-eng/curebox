@@ -2,55 +2,46 @@
 // Storage: one D1 database bound as env.DB (tables: posts, ratings).
 
 import { SAMPLE_POSTS } from './seed-posts.js'
+import { detectAbuse } from '../shared/profanity.js'
 
 const KINDS = new Set(['problem', 'idea'])
 const VOTER_RE = /^[A-Za-z0-9-]{16,64}$/
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/
-const MAX_BODY_CHARS = 12_000
+const MAX_BODY_CHARS = 10_000
 const MAX_POSTS = 500
+const MAX_PAGE_SIZE = 100
+const DEFAULT_PAGE_SIZE = 50
 const TRENDING_DAYS = 7
 const REPORT_HIDE_THRESHOLD = 3
 const RATE_LIMITS = {
-  create: { limit: 10, windowMs: 15 * 60_000 },
+  create: { limit: 5, windowMs: 60_000 },
+  read: { limit: 60, windowMs: 60_000 },
   vote: { limit: 150, windowMs: 60_000 },
   report: { limit: 20, windowMs: 10 * 60_000 },
-  delete: { limit: 30, windowMs: 10 * 60_000 },
 }
 const RATE_LIMIT_CLEANUP_CHANCE = 0.02
-const PROFANITY = [
-  'asshole',
-  'arsehole',
-  'bastard',
-  'bitch',
-  'bitches',
-  'bollocks',
-  'bullshit',
-  'cock',
-  'crap',
-  'cunt',
-  'dick',
-  'douchebag',
-  'faggot',
-  'fuck',
-  'fucked',
-  'fucker',
-  'fucking',
-  'motherfucker',
-  'nigga',
-  'nigger',
-  'piss',
-  'prick',
-  'pussy',
-  'retard',
-  'retarded',
-  'shit',
-  'shitty',
-  'slut',
-  'twat',
-  'wanker',
-  'whore',
-]
-
+const SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'cross-origin-resource-policy': 'same-origin',
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+}
+const ASSET_CSP =
+  "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com"
+const ASSET_SECURITY_HEADERS = {
+  'x-content-type-options': 'nosniff',
+  'x-frame-options': 'DENY',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'strict-transport-security': 'max-age=31536000; includeSubDomains',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-resource-policy': 'same-origin',
+  'x-permitted-cross-domain-policies': 'none',
+  'content-security-policy': ASSET_CSP,
+}
 // ---------- Starter-vote helpers ----------
 
 const HOUR_MS = 3_600_000
@@ -278,11 +269,30 @@ function json(data, status = 200, extraHeaders = {}) {
     headers: {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-      'referrer-policy': 'strict-origin-when-cross-origin',
+      ...SECURITY_HEADERS,
       ...extraHeaders,
     },
   })
+}
+
+function isLocalHost(hostname) {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]'
+}
+
+function needsHttps(request, url) {
+  if (isLocalHost(url.hostname)) return false
+  const forwarded = (request.headers.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase()
+  if (forwarded === 'http') return true
+  const visitor = request.headers.get('cf-visitor')
+  if (visitor) {
+    try {
+      const parsed = JSON.parse(visitor)
+      if (parsed && parsed.scheme === 'http') return true
+    } catch {
+      // Ignore a malformed header.
+    }
+  }
+  return false
 }
 
 function isSameOrigin(request) {
@@ -298,9 +308,9 @@ function isSameOrigin(request) {
   return true
 }
 
-async function readJson(request) {
+async function readJson(request, maxChars = MAX_BODY_CHARS) {
   const declared = Number(request.headers.get('content-length') || 0)
-  if (declared > MAX_BODY_CHARS) {
+  if (declared > maxChars) {
     return { error: 'The message is too large.', status: 413 }
   }
   let text
@@ -309,7 +319,7 @@ async function readJson(request) {
   } catch {
     return { error: 'Could not read the request body.', status: 400 }
   }
-  if (text.length > MAX_BODY_CHARS) {
+  if (text.length > maxChars) {
     return { error: 'The message is too large.', status: 413 }
   }
   let body
@@ -324,7 +334,7 @@ async function readJson(request) {
   return { body }
 }
 
-function clientKey(request) {
+function clientIp(request) {
   const ip =
     request.headers.get('cf-connecting-ip') ||
     (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() ||
@@ -332,11 +342,21 @@ function clientKey(request) {
   return ip.slice(0, 64)
 }
 
+// Store only a hash of the IP address in the rate limit table, never the raw IP.
+async function clientKey(request) {
+  const data = new TextEncoder().encode(`curebox-rate:${clientIp(request)}`)
+  const digest = await crypto.subtle.digest('SHA-256', data)
+  return Array.from(new Uint8Array(digest))
+    .slice(0, 16)
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
+}
+
 async function checkRateLimit(request, db, action) {
   const { limit, windowMs } = RATE_LIMITS[action]
   const now = Date.now()
   const cutoff = now - windowMs
-  const bucket = `${action}:${clientKey(request)}`
+  const bucket = `${action}:${await clientKey(request)}`
 
   const row = await db
     .prepare(
@@ -379,6 +399,10 @@ function charLength(value) {
   return Array.from(value).length
 }
 
+function isString(value) {
+  return typeof value === 'string'
+}
+
 function cleanLine(value) {
   if (typeof value !== 'string') return ''
   return value
@@ -402,25 +426,6 @@ function cleanParagraph(value) {
 
 function recentCutoff() {
   return new Date(Date.now() - TRENDING_DAYS * 86_400_000).toISOString()
-}
-
-function normalizeForFilter(text) {
-  return String(text || '')
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/0/g, 'o')
-    .replace(/1/g, 'i')
-    .replace(/3/g, 'e')
-    .replace(/4/g, 'a')
-    .replace(/5/g, 's')
-    .replace(/\$/g, 's')
-    .replace(/@/g, 'a')
-}
-
-function hasProfanity(...parts) {
-  const text = parts.map(normalizeForFilter).join(' ')
-  return PROFANITY.some((word) => new RegExp(`(^|[^a-z])${word}([^a-z]|$)`).test(text))
 }
 
 function rowToPost(row, voterId = '') {
@@ -500,15 +505,66 @@ async function getPost(db, id, voterId) {
 // ---------- Route handlers ----------
 
 async function listPosts(request, db) {
+  const readLimit = await checkRateLimit(request, db, 'read')
+  if (!readLimit.allowed) return tooManyRequests(readLimit.retryAfter)
   const voterId = voterFromRequest(request)
+  const url = new URL(request.url)
+
+  // Page through the list so one request cannot ask for the whole table.
+  let limit = Math.floor(Number(url.searchParams.get('limit') ?? DEFAULT_PAGE_SIZE))
+  if (!Number.isFinite(limit)) limit = DEFAULT_PAGE_SIZE
+  limit = Math.min(MAX_PAGE_SIZE, Math.max(1, limit))
+  let offset = Math.floor(Number(url.searchParams.get('offset') ?? 0))
+  if (!Number.isFinite(offset) || offset < 0) offset = 0
+
+  if (offset >= MAX_POSTS) {
+    return json({ posts: [], pagination: { limit, offset, hasMore: false } })
+  }
   const { results } = await db
-    .prepare(`${SELECT_POST} WHERE p.is_hidden = 0 ORDER BY p.created_at DESC, p.id DESC LIMIT ?`)
-    .bind(recentCutoff(), voterId, voterId, MAX_POSTS)
+    .prepare(`${SELECT_POST} WHERE p.is_hidden = 0 ORDER BY p.created_at DESC, p.id DESC LIMIT ? OFFSET ?`)
+    .bind(recentCutoff(), voterId, voterId, limit + 1, offset)
     .all()
-  return json({ posts: (results || []).map((row) => rowToPost(row, voterId)) })
+  const rows = results || []
+  const hasMore = rows.length > limit
+  return json({
+    posts: rows.slice(0, limit).map((row) => rowToPost(row, voterId)),
+    pagination: { limit, offset, hasMore },
+  })
 }
 
-async function createPost(request, db) {
+async function verifyTurnstile(request, env, token) {
+  const secret = env.TURNSTILE_SECRET_KEY
+  // Without a secret, the bot check is off (local development only).
+  if (!secret) return { ok: true }
+  if (typeof token !== 'string' || token.length < 10 || token.length > 2048) {
+    return { ok: false }
+  }
+  let response
+  try {
+    const form = new URLSearchParams({
+      secret,
+      response: token,
+      remoteip: clientIp(request),
+    })
+    response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    })
+  } catch {
+    return { ok: false }
+  }
+  if (!response.ok) return { ok: false }
+  let outcome = null
+  try {
+    outcome = await response.json()
+  } catch {
+    outcome = null
+  }
+  return { ok: Boolean(outcome && outcome.success === true) }
+}
+
+async function createPost(request, db, env) {
   if (!isSameOrigin(request)) {
     return json({ error: 'This request must come from the Curebox page.' }, 403)
   }
@@ -518,7 +574,23 @@ async function createPost(request, db) {
   if (parsed.error) return json({ error: parsed.error }, parsed.status)
 
   const { body } = parsed
-  let kind = typeof body.kind === 'string' ? body.kind.trim().toLowerCase() : ''
+
+  // Hidden honeypot field: real visitors never see or fill it.
+  if (isString(body.website) && body.website.trim() !== '') {
+    return json({ error: 'Could not send this entry. Please try again.' }, 400)
+  }
+  if (
+    (body.kind !== undefined && !isString(body.kind)) ||
+    (body.title !== undefined && !isString(body.title)) ||
+    (body.description !== undefined && !isString(body.description)) ||
+    (body.country !== undefined && !isString(body.country)) ||
+    (body.fixFor !== undefined && !isString(body.fixFor)) ||
+    (body.turnstileToken !== undefined && !isString(body.turnstileToken))
+  ) {
+    return json({ error: 'Check the form fields and try again.' }, 400)
+  }
+
+  let kind = isString(body.kind) ? body.kind.trim().toLowerCase() : ''
   if (kind === 'app') kind = 'idea' // Old clients and bookmarks.
   const title = cleanLine(body.title)
   const description = cleanParagraph(body.description)
@@ -536,8 +608,11 @@ async function createPost(request, db) {
   if (charLength(country) > 60) {
     return json({ error: 'Keep the place name under 60 characters.' }, 400)
   }
-  if (hasProfanity(title) || hasProfanity(description) || hasProfanity(country)) {
-    return json({ error: 'Please remove rude words and try again.' }, 400)
+  if (detectAbuse(title, description, country)) {
+    return json(
+      { error: 'Please remove rude, vulgar or abusive words and try again.' },
+      400
+    )
   }
 
   let fixFor = kind === 'idea' ? cleanLine(body.fixFor) : ''
@@ -552,6 +627,24 @@ async function createPost(request, db) {
     if (!target || target.kind !== 'problem' || target.is_hidden) {
       return json({ error: 'That problem is no longer in the box.' }, 400)
     }
+  }
+
+  const bot = await verifyTurnstile(request, env, body.turnstileToken)
+  if (!bot.ok) {
+    return json({ error: 'The bot check failed. Refresh the page and try again.' }, 403)
+  }
+
+  // Block exact repeats so the same entry does not skew the board.
+  const duplicate = await db
+    .prepare(
+      `SELECT id FROM posts
+       WHERE is_hidden = 0 AND lower(trim(title)) = lower(?) AND lower(trim(description)) = lower(?)
+       LIMIT 1`
+    )
+    .bind(title, description)
+    .first()
+  if (duplicate) {
+    return json({ error: 'That entry is already on the board.' }, 409)
   }
 
   const voterId = voterFromRequest(request)
@@ -732,36 +825,22 @@ async function reportPost(request, db, postId) {
   return json({ reported: true, hidden })
 }
 
-async function deletePost(request, db, postId) {
-  if (!isSameOrigin(request)) {
-    return json({ error: 'This request must come from the Curebox page.' }, 403)
-  }
-  const deleteLimit = await checkRateLimit(request, db, 'delete')
-  if (!deleteLimit.allowed) return tooManyRequests(deleteLimit.retryAfter)
-  const voterId = voterFromRequest(request)
-  if (!voterId) {
-    return json({ error: 'A valid browser ID is required to delete a post.' }, 400)
-  }
-
-  const post = await db.prepare('SELECT id, owner_id FROM posts WHERE id = ?').bind(postId).first()
-  if (!post) return json({ error: 'This post no longer exists.' }, 404)
-  if (!post.owner_id || post.owner_id !== voterId) {
-    return json({ error: 'You can only delete posts added from this browser.' }, 403)
-  }
-
-  await db.batch([
-    db.prepare('DELETE FROM ratings WHERE post_id = ?').bind(postId),
-    db.prepare('DELETE FROM me_toos WHERE post_id = ?').bind(postId),
-    db.prepare('DELETE FROM reports WHERE post_id = ?').bind(postId),
-    db.prepare("UPDATE posts SET fix_for = '' WHERE fix_for = ?").bind(postId),
-    db.prepare('DELETE FROM posts WHERE id = ? AND owner_id = ?').bind(postId, voterId),
-  ])
-  return json({ deleted: true, id: postId })
-}
+// ---------- Static assets ----------
 
 async function serveAsset(request, env) {
-  if (!env.ASSETS) return new Response('Not found', { status: 404 })
-  return env.ASSETS.fetch(request)
+  if (!env.ASSETS) {
+    return new Response('Not found', { status: 404, headers: ASSET_SECURITY_HEADERS })
+  }
+  const response = await env.ASSETS.fetch(request)
+  const headers = new Headers(response.headers)
+  for (const [name, value] of Object.entries(ASSET_SECURITY_HEADERS)) {
+    if (!headers.has(name)) headers.set(name, value)
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
 }
 
 // ---------- Entry point ----------
@@ -769,8 +848,32 @@ async function serveAsset(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
+
+    if (needsHttps(request, url)) {
+      const secureUrl = `https://${url.host}${url.pathname}${url.search}`
+      return new Response(null, {
+        status: 301,
+        headers: {
+          Location: secureUrl,
+          'strict-transport-security': 'max-age=31536000; includeSubDomains',
+        },
+      })
+    }
+
     if (!url.pathname.startsWith('/api/')) {
       return serveAsset(request, env)
+    }
+
+    // The API is same-origin only. No CORS headers are sent.
+    if (!isSameOrigin(request)) {
+      return json({ error: 'This request must come from the Curebox page.' }, 403)
+    }
+
+    if (url.pathname === '/api/config') {
+      if (request.method !== 'GET') {
+        return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET' })
+      }
+      return json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY || '' })
     }
 
     if (!env.DB) {
@@ -782,17 +885,15 @@ export default {
 
       if (url.pathname === '/api/posts') {
         if (request.method === 'GET') return await listPosts(request, env.DB)
-        if (request.method === 'POST') return await createPost(request, env.DB)
+        if (request.method === 'POST') return await createPost(request, env.DB, env)
         return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET, POST' })
       }
 
       const postMatch = url.pathname.match(/^\/api\/posts\/([^/]+)$/)
       if (postMatch) {
         if (!ID_RE.test(postMatch[1])) return json({ error: 'Not found.' }, 404)
-        if (request.method !== 'DELETE') {
-          return json({ error: 'Method not allowed.' }, 405, { Allow: 'DELETE' })
-        }
-        return await deletePost(request, env.DB, postMatch[1])
+        // Public visitors cannot edit or delete entries.
+        return json({ error: 'Entries cannot be edited or removed.' }, 403)
       }
 
       const rateMatch = url.pathname.match(/^\/api\/posts\/([^/]+)\/rate$/)

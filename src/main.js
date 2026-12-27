@@ -3,6 +3,7 @@ import '@fontsource-variable/space-grotesk'
 import '@fontsource/space-mono/400.css'
 import '@fontsource/space-mono/700.css'
 import './style.css'
+import { detectAbuse } from '../shared/profanity.js'
 import { initSectionGlow } from './section-glow.js'
 
 const KINDS = {
@@ -139,6 +140,11 @@ const titleCount = $('#title-count')
 const descriptionCount = $('#description-count')
 const toast = $('#toast')
 const srAnnouncer = $('#sr-announcer')
+const turnstileSlot = $('#compose-turnstile')
+
+let turnstileToken = ''
+let turnstileWidgetId = null
+let turnstileSiteKey = ''
 
 const numberFormat = new Intl.NumberFormat('en-US')
 const formatNumber = (value) => numberFormat.format(Number(value) || 0)
@@ -423,14 +429,23 @@ async function loadPosts() {
   state.error = null
   renderFeed()
   try {
-    const data = await requestJson('/api/posts', {
-      headers: { Accept: 'application/json', 'X-Voter-Id': voterId },
-      cache: 'no-store',
-    })
-    if (!Array.isArray(data.posts)) {
-      throw new Error('The inbox sent an unexpected reply. Please try again.')
+    // Read the board in pages so no single request asks for too much.
+    const posts = []
+    let offset = 0
+    for (let page = 0; page < 6; page += 1) {
+      const data = await requestJson(`/api/posts?limit=100&offset=${offset}`, {
+        headers: { Accept: 'application/json', 'X-Voter-Id': voterId },
+        cache: 'no-store',
+      })
+      if (!data || !Array.isArray(data.posts)) {
+        throw new Error('The inbox sent an unexpected reply. Please try again.')
+      }
+      posts.push(...data.posts)
+      if (!data.pagination || !data.pagination.hasMore) break
+      offset += data.posts.length
+      if (data.posts.length === 0) break
     }
-    state.posts = data.posts
+    state.posts = posts
   } catch (error) {
     state.error = error instanceof Error ? error.message : 'Could not open the inbox.'
   } finally {
@@ -608,43 +623,6 @@ async function reportPostCard(post, button) {
   }
 }
 
-async function deletePostCard(post, button) {
-  if (button.disabled) return
-  const card = findCard(post.id)
-  const hadFocus = Boolean(card && card.contains(document.activeElement))
-  button.disabled = true
-
-  try {
-    const data = await requestJson(`/api/posts/${encodeURIComponent(post.id)}`, {
-      method: 'DELETE',
-      headers: { Accept: 'application/json', 'X-Voter-Id': voterId },
-    })
-    if (!data.deleted) throw new Error('The inbox sent an unexpected reply. Please try again.')
-
-    state.posts = state.posts
-      .filter((item) => item.id !== post.id)
-      .map((item) => (item.fixFor === post.id ? { ...item, fixFor: '' } : item))
-    state.expandedFixes.delete(post.id)
-    if (state.reported.delete(post.id)) saveReported()
-    if (linkedPostId === post.id) {
-      linkedPostId = ''
-      writeUrl()
-    }
-    renderFeed()
-    if (hadFocus) focusAfterRemoval()
-
-    const message = 'Deleted. It is out of the box.'
-    showToast(message)
-    srAnnouncer.textContent = message
-  } catch (error) {
-    button.disabled = false
-    resetConfirm(button)
-    const message = error instanceof Error ? error.message : 'Could not delete this post. Try again.'
-    showToast(message)
-    srAnnouncer.textContent = message
-  }
-}
-
 async function copyPostLink(post, button) {
   const url = postLink(post)
   let copied = false
@@ -725,6 +703,77 @@ function confirmClick(button, run) {
   confirmTimers.set(button, timer)
 }
 
+// ---------- Turnstile bot check ----------
+
+function loadTurnstileScript() {
+  return new Promise((resolve, reject) => {
+    if (window.turnstile) {
+      resolve()
+      return
+    }
+    const existing = document.querySelector('script[data-turnstile]')
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true })
+      existing.addEventListener('error', () => reject(new Error('Turnstile failed to load.')), { once: true })
+      return
+    }
+    const script = document.createElement('script')
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    script.async = true
+    script.defer = true
+    script.dataset.turnstile = '1'
+    script.addEventListener('load', () => resolve(), { once: true })
+    script.addEventListener('error', () => reject(new Error('Turnstile failed to load.')), { once: true })
+    document.head.appendChild(script)
+  })
+}
+
+function renderTurnstile() {
+  if (!window.turnstile || !turnstileSlot || !turnstileSiteKey || turnstileWidgetId !== null) return
+  turnstileSlot.hidden = false
+  turnstileWidgetId = window.turnstile.render(turnstileSlot, {
+    sitekey: turnstileSiteKey,
+    theme: currentTheme() === 'dark' ? 'dark' : 'light',
+    callback: (token) => {
+      turnstileToken = token || ''
+    },
+    'expired-callback': () => {
+      turnstileToken = ''
+    },
+    'error-callback': () => {
+      turnstileToken = ''
+    },
+  })
+}
+
+function resetTurnstile() {
+  turnstileToken = ''
+  if (window.turnstile && turnstileWidgetId !== null) {
+    try {
+      window.turnstile.reset(turnstileWidgetId)
+    } catch {
+      // The next form open renders a fresh widget.
+    }
+  }
+}
+
+async function initTurnstile() {
+  if (!turnstileSlot) return
+  try {
+    const data = await requestJson('/api/config', {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    })
+    const key = data && typeof data.turnstileSiteKey === 'string' ? data.turnstileSiteKey.trim() : ''
+    if (!key) return
+    turnstileSiteKey = key
+    await loadTurnstileScript()
+    renderTurnstile()
+  } catch {
+    // If the check cannot load, the server still guards new entries.
+  }
+}
+
 // ---------- Compose form ----------
 
 async function handleComposeSubmit(event) {
@@ -736,6 +785,7 @@ async function handleComposeSubmit(event) {
     composeForm.reportValidity()
     return
   }
+  if (refreshComposeLanguage()) return
 
   const formData = new FormData(composeForm)
   const payload = {
@@ -744,6 +794,13 @@ async function handleComposeSubmit(event) {
     description: String(formData.get('description') || ''),
     country: String(formData.get('country') || ''),
     fixFor: String(formData.get('fixFor') || ''),
+    website: String(formData.get('website') || ''),
+    turnstileToken,
+  }
+
+  if (turnstileSiteKey && !turnstileToken) {
+    showFormError('Wait for the bot check to finish, then try again.')
+    return
   }
 
   setComposeBusy(true)
@@ -768,6 +825,7 @@ async function handleComposeSubmit(event) {
     view.page = 1
     linkedPostId = post.id
     composeForm.reset()
+    resetTurnstile()
     populateFixOptions('')
     syncFixField()
     syncCounters()
@@ -783,6 +841,7 @@ async function handleComposeSubmit(event) {
     const newCard = findCard(post.id)
     if (newCard) newCard.focus({ preventScroll: true })
   } catch (error) {
+    resetTurnstile()
     showFormError(error instanceof Error ? error.message : 'Could not send this. Please try again.')
   } finally {
     setComposeBusy(false)
@@ -1296,17 +1355,6 @@ function buildPostCard(post) {
     reported ? 'You reported this post' : `Report this ${kindInfo.one}`
   )
 
-  const deleteBtn = $('.delete-btn', card)
-  resetConfirm(deleteBtn)
-  deleteBtn.hidden = !post.isOwner
-  deleteBtn.disabled = false
-  deleteBtn.dataset.idleLabel = 'Delete'
-  deleteBtn.dataset.confirmLabel = 'Really delete?'
-  deleteBtn.dataset.idleAria = `Delete this ${kindInfo.one}`
-  deleteBtn.dataset.confirmAria = 'Click again to confirm deleting this post'
-  $('.delete-label', deleteBtn).textContent = 'Delete'
-  deleteBtn.setAttribute('aria-label', `Delete this ${kindInfo.one}`)
-
   return card
 }
 
@@ -1652,6 +1700,9 @@ function openCompose(kind, options = {}) {
   if (radio) radio.checked = true
   populateFixOptions(chosen === 'idea' ? options.fixFor || '' : '')
   syncFixField()
+  refreshComposeLanguage()
+  resetTurnstile()
+  renderTurnstile()
   composeDialog.showModal()
   document.body.classList.add('modal-open')
   window.requestAnimationFrame(() => titleInput.focus())
@@ -1694,8 +1745,33 @@ function showDraftHint() {
   composeDialog.classList.add('nudge')
 }
 
+let composeBusy = false
+let composeBlocked = false
+
+function refreshComposeLanguage() {
+  let blocked = false
+  for (const field of [titleInput, descriptionInput, countryInput]) {
+    const bad = Boolean(detectAbuse(field.value))
+    if (bad) {
+      field.setAttribute('aria-invalid', 'true')
+      blocked = true
+    } else {
+      field.removeAttribute('aria-invalid')
+    }
+  }
+  composeBlocked = blocked
+  composeSubmit.disabled = composeBusy || composeBlocked
+  if (blocked) {
+    showFormError('Please remove rude, vulgar or abusive words. Keep entries respectful.')
+  } else {
+    hideFormError()
+  }
+  return blocked
+}
+
 function setComposeBusy(busy) {
-  composeSubmit.disabled = busy
+  composeBusy = busy
+  composeSubmit.disabled = busy || composeBlocked
   $('.submit-label', composeSubmit).textContent = busy ? 'Sending…' : 'Drop it in'
 }
 
@@ -1822,7 +1898,10 @@ function bindEvents() {
   })
 
   composeForm.addEventListener('submit', handleComposeSubmit)
-  composeForm.addEventListener('input', hideDraftHint)
+  composeForm.addEventListener('input', () => {
+    hideDraftHint()
+    refreshComposeLanguage()
+  })
   composeForm.addEventListener('change', hideDraftHint)
   retryBtn.addEventListener('click', loadPosts)
   shuffleBtn.addEventListener('click', () => surpriseMe(shuffleBtn))
@@ -1942,8 +2021,6 @@ function bindEvents() {
       copyPostLink(post, target)
     } else if (target.classList.contains('report-btn')) {
       if (!target.disabled) confirmClick(target, () => reportPostCard(post, target))
-    } else if (target.classList.contains('delete-btn')) {
-      if (!target.disabled) confirmClick(target, () => deletePostCard(post, target))
     } else if (target.classList.contains('fix-btn')) {
       openCompose('idea', { fixFor: post.id })
     }
@@ -1971,4 +2048,5 @@ syncCounters()
 initTheme()
 bindEvents()
 initSectionGlow(prefersReducedMotion)
+initTurnstile()
 loadPosts()

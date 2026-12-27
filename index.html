@@ -373,6 +373,15 @@
             <input id="post-country" name="country" type="text" maxlength="60" autocomplete="country-name" placeholder="Country or city" />
           </div>
 
+          <p class="compose-privacy">Do not add names, phone numbers, emails or other private details. Everyone can read what you post.</p>
+
+          <div class="hp-field" aria-hidden="true">
+            <label for="post-website">Leave this field empty</label>
+            <input id="post-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+          </div>
+
+          <div class="turnstile-slot" id="compose-turnstile" hidden></div>
+
           <p id="form-error" class="form-error" role="alert" hidden></p>
           <p id="draft-hint" class="draft-hint" role="status" hidden>Your draft is still here. Use “Never mind” to close and discard it.</p>
 
@@ -429,10 +438,6 @@
               <button class="post-tool report-btn" type="button">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-flag" /></svg>
                 <span class="report-label">Report</span>
-              </button>
-              <button class="post-tool delete-btn" type="button" hidden>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trash" /></svg>
-                <span class="delete-label">Delete</span>
               </button>
             </div>
           </div>
