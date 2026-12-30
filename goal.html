@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#e8f1f9" />
+    <script src="/theme-init.js"></script>
+    <meta
+      name="description"
+      content="Curebox's goal: let people list their problems and share their ideas, so anyone can find ideas to solve them. Read the mission and open the board."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Our goal — Curebox</title>
+  </head>
+  <body class="goal-page">
+    <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-logo" viewBox="0 0 32 32"><rect x="4.5" y="10.5" width="23" height="16.5" rx="4" /><path d="M11.5 10.5V8.5A2.5 2.5 0 0 1 14 6h4a2.5 2.5 0 0 1 2.5 2.5v2" /><path d="M16 14.8v8M12 18.8h8" /></symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></symbol>
+      <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></symbol>
+      <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16" /><path d="M7.5 20v-5" /><path d="M12 20V9" /><path d="M16.5 20v-7.5" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6" /><path d="M10 22h4" /><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z" /></symbol>
+      <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" /></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18" /><path d="M12 3c2.5 2.5 4 5.5 4 9s-1.5 6.5-4 9c-2.5-2.5-4-5.5-4-9s1.5-6.5 4-9Z" /></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2.5l2.1 6.2 6.2 2.1-6.2 2.1L12 19.1l-2.1-6.2-6.2-2.1 6.2-2.1L12 2.5Z" fill="currentColor" stroke="none" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5" /></symbol>
+      <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4" /><path d="M5 5h11l-1.5 4L16 13H5" /></symbol>
+      <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 12a8.5 8.5 0 0 1-8.5 8.5H4l2.2-3.3A8.5 8.5 0 1 1 21 12Z" /><path d="M8.5 11h7M8.5 14.5h4.5" /></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.4 3 8.1 7.5 9.5 4.5-1.4 7.5-5.1 7.5-9.5V6L12 3Z" /><path d="m8.8 12 2.2 2.2 4.2-4.4" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v5M14 11v5" /></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.4" /><path d="M4 4v4h4" /><path d="M4 13a8 8 0 0 0 14.6 4.4" /><path d="M20 20v-4h-4" /></symbol>
+      <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2.5" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /><path d="M12 14v2.5" /></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4" /><path d="M15 8l4 4-4 4" /><path d="M19 12H9" /></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="3" /></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16" /><path d="M9.8 5.9A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-3 3.8" /><path d="M6.3 7.1A15.6 15.6 0 0 0 2.5 12S6 18.5 12 18.5a9.7 9.7 0 0 0 4.2-.9" /><path d="M10 10a2.8 2.8 0 0 0 4 4" /></symbol>
+      <symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m4 7.5 8 5.5 8-5.5" /></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></symbol>
+    </svg>
+
+    <a class="skip-link" href="#main">Skip to our goal</a>
+
+    <div class="ticker" aria-hidden="true">
+      <div class="ticker-track">
+        <div class="ticker-group">
+          <span>Problems in. Ideas out.</span><span class="ticker-star">✦</span>
+          <span>Rate what matters.</span><span class="ticker-star">✦</span>
+          <span>Good ideas rise.</span><span class="ticker-star">✦</span>
+          <span>No accounts. No noise.</span><span class="ticker-star">✦</span>
+          <span>Curebox — the internet's fix-it box</span><span class="ticker-star">✦</span>
+        </div>
+        <div class="ticker-group">
+          <span>Problems in. Ideas out.</span><span class="ticker-star">✦</span>
+          <span>Rate what matters.</span><span class="ticker-star">✦</span>
+          <span>Good ideas rise.</span><span class="ticker-star">✦</span>
+          <span>No accounts. No noise.</span><span class="ticker-star">✦</span>
+          <span>Curebox — the internet's fix-it box</span><span class="ticker-star">✦</span>
+        </div>
+      </div>
+    </div>
+
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="/" aria-label="Curebox home">
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#i-logo" /></svg></span>
+          <span>Cure<em>box</em></span>
+        </a>
+        <nav class="nav" aria-label="Main">
+          <a href="/#inbox">The board</a>
+          <a href="/#how">How it works</a>
+          <a href="/trending">Trending</a>
+          <a href="/feedback">Feedback</a>
+          <a href="/goal" aria-current="page">Our goal</a>
+        </nav>
+        <div class="header-actions">
+          <a class="nav-stats" href="/stats" aria-label="Board stats"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chart" /></svg>Stats</a>
+          <a class="icon-btn stats-shortcut" href="/stats" aria-label="Board stats" title="Board stats">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chart" /></svg>
+          </a>
+          <button class="icon-btn" type="button" id="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode">
+            <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-moon" /></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sun" /></svg>
+          </button>
+          <a class="btn btn-primary btn-header header-cta" href="/#inbox" aria-label="Open the board">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg>
+            <span class="long">Open the board</span><span class="short">Board</span>
+          </a>
+        </div>
+      </div>
+      <nav class="mobile-nav" aria-label="Site sections">
+        <div class="wrap mobile-nav-inner">
+          <a href="/#inbox">The board</a>
+          <a href="/#how">How it works</a>
+          <a href="/trending">Trending</a>
+          <a href="/feedback">Feedback</a>
+          <a href="/goal" aria-current="page">Our goal</a>
+        </div>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero goal-hero wrap" aria-labelledby="goal-title">
+        <div class="hero-copy">
+          <p class="kicker"><span class="slash" aria-hidden="true">//</span> Our goal</p>
+          <h1 id="goal-title"><span class="line">Problems in.</span><span class="line">Ideas <span class="hl">out.</span></span></h1>
+          <p class="hero-lead">Everyone has problems. Somewhere out there, someone has an idea that could solve them. Curebox exists to help those two things find each other — in the open, for anyone, with no account needed.</p>
+          <div class="hero-actions">
+            <a class="btn btn-pistachio btn-hero" href="/?kind=problem#inbox">
+              Drop a problem
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg>
+            </a>
+            <a class="btn btn-hero btn-hero-ghost" href="#mission">
+              See the mission
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down" /></svg>
+            </a>
+          </div>
+        </div>
+
+        <aside class="how-card goal-orbit" aria-labelledby="goal-loop-title">
+          <span class="how-tape" aria-hidden="true"></span>
+          <p class="how-title" id="goal-loop-title"><span class="how-spark" aria-hidden="true"></span>The big idea</p>
+          <div class="goal-loop" aria-hidden="true">
+            <span class="goal-loop-ring"></span>
+            <span class="goal-loop-ring goal-loop-ring-two"></span>
+            <span class="goal-loop-core"><svg viewBox="0 0 24 24"><use href="#i-bulb" /></svg></span>
+            <span class="goal-loop-chip goal-chip-problem"><svg viewBox="0 0 24 24"><use href="#i-alert" /></svg>Problem</span>
+            <span class="goal-loop-chip goal-chip-idea"><svg viewBox="0 0 24 24"><use href="#i-bulb" /></svg>Idea</span>
+            <span class="goal-loop-chip goal-chip-fix"><svg viewBox="0 0 24 24"><use href="#i-wrench" /></svg>Fix</span>
+          </div>
+          <p class="goal-loop-caption">List what's wrong. Share what could work. Find a way forward.</p>
+          <p class="how-foot">One shared board where a problem posted by one person can meet an idea from someone on the other side of the world.</p>
+        </aside>
+      </section>
+
+      <section class="goal-section wrap" id="mission" aria-labelledby="mission-title">
+        <div class="goal-heading" data-reveal>
+          <div>
+            <p class="eyebrow"><span class="slash" aria-hidden="true">//</span>The mission</p>
+            <h2 class="section-title" id="mission-title">Help people turn problems into fixes.</h2>
+          </div>
+          <p class="goal-heading-lead">That's the whole goal. Curebox is a public place to say what's broken, put forward what might work, and let the best ideas rise on their own merit.</p>
+        </div>
+
+        <div class="goal-mission-panel" data-reveal>
+          <span class="goal-panel-tape" aria-hidden="true"></span>
+          <p class="goal-mission-line">Let people <span class="goal-mark goal-mark-problem">list their problems</span> and <span class="goal-mark goal-mark-idea">share their ideas</span> — so anyone can <span class="goal-mark goal-mark-fix">find ideas to solve them.</span></p>
+          <div class="goal-mission-foot">
+            <span class="goal-mission-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-shield" /></svg>No accounts</span>
+            <span class="goal-mission-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chat" /></svg>No noise</span>
+            <span class="goal-mission-pill"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wrench" /></svg>Just useful ideas</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="goal-section wrap" id="how-goal" aria-labelledby="how-goal-title">
+        <div class="goal-heading" data-reveal>
+          <div>
+            <p class="eyebrow"><span class="slash" aria-hidden="true">//</span>How it works</p>
+            <h2 class="section-title" id="how-goal-title">Three small moves. One useful box.</h2>
+          </div>
+          <p class="goal-heading-lead">No long setup. No profile to build. Just add what you know, and help someone else get unstuck.</p>
+        </div>
+
+        <div class="goal-steps">
+          <div class="goal-step" data-reveal>
+            <article class="goal-step-card is-problem">
+              <div class="goal-step-top">
+                <span class="goal-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-alert" /></svg></span>
+                <span class="goal-step-num" aria-hidden="true">01</span>
+              </div>
+              <p class="goal-step-kicker">List it</p>
+              <h3>Drop the problem in</h3>
+              <p>Name the thing that's broken, annoying or missing. A bus timetable nobody can read. A form that makes no sense. A small daily friction. If it's real to you, it belongs here.</p>
+              <a class="goal-step-link" href="/?kind=problem#inbox">Browse problems <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg></a>
+            </article>
+          </div>
+          <div class="goal-step" data-reveal data-reveal-delay="90">
+            <article class="goal-step-card is-idea">
+              <div class="goal-step-top">
+                <span class="goal-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-bulb" /></svg></span>
+                <span class="goal-step-num" aria-hidden="true">02</span>
+              </div>
+              <p class="goal-step-kicker">Share it</p>
+              <h3>Add an idea — any size</h3>
+              <p>A rough thought, a clever workaround or a full plan. Post it on its own or link it to a problem as a possible fix. Half-formed ideas are welcome; someone else can help shape them.</p>
+              <a class="goal-step-link" href="/?kind=idea#inbox">Browse ideas <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg></a>
+            </article>
+          </div>
+          <div class="goal-step" data-reveal data-reveal-delay="180">
+            <article class="goal-step-card is-fix">
+              <div class="goal-step-top">
+                <span class="goal-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-wrench" /></svg></span>
+                <span class="goal-step-num" aria-hidden="true">03</span>
+              </div>
+              <p class="goal-step-kicker">Find it</p>
+              <h3>See what rises to the top</h3>
+              <p>Search a problem, follow its linked fixes, or check what people are rating highly this week. The board sorts the noise so a good idea is easier to find when you need it.</p>
+              <a class="goal-step-link" href="/trending">See what's trending <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg></a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="goal-section wrap" id="what" aria-labelledby="what-title">
+        <div class="goal-heading" data-reveal>
+          <div>
+            <p class="eyebrow"><span class="slash" aria-hidden="true">//</span>What belongs here</p>
+            <h2 class="section-title" id="what-title">A noticeboard for real life.</h2>
+          </div>
+          <p class="goal-heading-lead">If it affects people and someone might have a way to make it better, it fits. Serious or everyday, global or local.</p>
+        </div>
+
+        <div class="goal-kinds">
+          <div data-reveal>
+            <article class="goal-kind-card goal-kind-problem">
+              <div class="goal-kind-head">
+                <span class="goal-kind-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-alert" /></svg></span>
+                <span class="goal-kind-tag">Problems</span>
+              </div>
+              <h3>Problems, big or small</h3>
+              <p>Things that get in the way. Describe what happens and who it affects, and let others rate how serious it feels.</p>
+              <ul class="goal-chip-list" aria-label="Example problems">
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin" /></svg>Bus stops that are hard to read at night</li>
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin" /></svg>Forms that are confusing to fill in</li>
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pin" /></svg>Good tools that are priced out of reach</li>
+              </ul>
+              <a class="btn btn-primary goal-kind-btn" href="/?kind=problem#inbox">
+                Explore problems
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg>
+              </a>
+            </article>
+          </div>
+          <div data-reveal data-reveal-delay="90">
+            <article class="goal-kind-card goal-kind-idea">
+              <div class="goal-kind-head">
+                <span class="goal-kind-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-bulb" /></svg></span>
+                <span class="goal-kind-tag">Ideas</span>
+              </div>
+              <h3>Ideas, half-formed or ready</h3>
+              <p>Ways forward. A tiny fix, a tool someone should build, a better process. Share it on its own or link it to the problem it could solve.</p>
+              <ul class="goal-chip-list" aria-label="Example ideas">
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spark" /></svg>A cheap clip-on light for every stop</li>
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spark" /></svg>Plain-language versions of official forms</li>
+                <li><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-spark" /></svg>A shared shelf for unused tools</li>
+              </ul>
+              <a class="btn btn-pistachio goal-kind-btn" href="/?kind=idea#inbox">
+                Explore ideas
+                <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg>
+              </a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="goal-section wrap" id="beliefs" aria-labelledby="beliefs-title">
+        <div class="goal-heading" data-reveal>
+          <div>
+            <p class="eyebrow"><span class="slash" aria-hidden="true">//</span>What we believe</p>
+            <h2 class="section-title" id="beliefs-title">Simple rules, better ideas.</h2>
+          </div>
+        </div>
+
+        <div class="goal-beliefs">
+          <div data-reveal>
+            <article class="goal-belief">
+              <span class="goal-belief-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-check" /></svg></span>
+              <h3>Anyone can start</h3>
+              <p>No account, no follower count and no gatekeeper. If you've noticed a problem or had an idea, you can put it on the board.</p>
+            </article>
+          </div>
+          <div data-reveal data-reveal-delay="70">
+            <article class="goal-belief">
+              <span class="goal-belief-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-chat" /></svg></span>
+              <h3>Ideas over arguments</h3>
+              <p>A problem gets more useful when someone adds a way forward. We make room for solutions, not point-scoring.</p>
+            </article>
+          </div>
+          <div data-reveal data-reveal-delay="140">
+            <article class="goal-belief">
+              <span class="goal-belief-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-wrench" /></svg></span>
+              <h3>Small fixes count</h3>
+              <p>A quick workaround can matter as much as a grand plan. The board is for practical progress, at whatever size.</p>
+            </article>
+          </div>
+          <div data-reveal data-reveal-delay="210">
+            <article class="goal-belief">
+              <span class="goal-belief-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-shield" /></svg></span>
+              <h3>Open by design</h3>
+              <p>The board is public and easy to read. Good ideas should be findable by the next person who runs into the same problem.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap" aria-labelledby="goal-cta-title">
+        <div class="goal-cta" data-reveal>
+          <span class="goal-cta-spark spark-one" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-spark" /></svg></span>
+          <span class="goal-cta-spark spark-two" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-spark" /></svg></span>
+          <div class="goal-cta-copy">
+            <p class="kicker"><span class="slash" aria-hidden="true">//</span> Your turn</p>
+            <h2 id="goal-cta-title">Got a problem? Drop it in.<br />Got an idea? Let it out.</h2>
+            <p>It takes less than a minute, and it might be exactly what someone else is looking for.</p>
+          </div>
+          <div class="goal-cta-actions">
+            <a class="btn btn-pistachio btn-hero" href="/#inbox">
+              Open the board
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg>
+            </a>
+            <a class="btn btn-hero btn-hero-ghost" href="/feedback">
+              Share feedback
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chat" /></svg>
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <span class="footer-brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#i-logo" /></svg></span>Curebox</span>
+        <nav class="footer-nav" aria-label="Footer">
+          <a href="/#inbox">The board</a>
+          <a href="/#how">How it works</a>
+          <a href="/trending">Trending</a>
+          <a href="/feedback">Feedback</a>
+          <a href="/goal" aria-current="page">Our goal</a>
+        </nav>
+        <button class="to-top" type="button" id="to-top" aria-label="Back to top">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up" /></svg>
+          Back to top
+        </button>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/goal.js"></script>
+  </body>
+</html>

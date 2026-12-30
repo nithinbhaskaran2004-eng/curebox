@@ -7,17 +7,24 @@ import { detectAbuse } from '../shared/profanity.js'
 const KINDS = new Set(['problem', 'idea'])
 const VOTER_RE = /^[A-Za-z0-9-]{16,64}$/
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/
+const VOTER_COOKIE = 'curebox_voter'
+const VOTER_COOKIE_MAX_AGE = 31_536_000
+const LOCAL_SESSION_SECRET = 'curebox-local-development-secret'
 const MAX_BODY_CHARS = 10_000
+const MAX_BODY_BYTES = MAX_BODY_CHARS * 4
 const MAX_POSTS = 500
 const MAX_PAGE_SIZE = 100
 const DEFAULT_PAGE_SIZE = 50
 const TRENDING_DAYS = 7
-const REPORT_HIDE_THRESHOLD = 3
+const FEEDBACK_CATEGORIES = new Set(['general', 'idea', 'bug', 'praise'])
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const RATE_LIMITS = {
   create: { limit: 5, windowMs: 60_000 },
+  session: { limit: 20, windowMs: 10 * 60_000 },
   read: { limit: 60, windowMs: 60_000 },
   vote: { limit: 150, windowMs: 60_000 },
   report: { limit: 20, windowMs: 10 * 60_000 },
+  feedback: { limit: 5, windowMs: 10 * 60_000 },
 }
 const RATE_LIMIT_CLEANUP_CHANCE = 0.02
 const SECURITY_HEADERS = {
@@ -26,7 +33,9 @@ const SECURITY_HEADERS = {
   'referrer-policy': 'strict-origin-when-cross-origin',
   'strict-transport-security': 'max-age=31536000; includeSubDomains',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'cross-origin-opener-policy': 'same-origin',
   'cross-origin-resource-policy': 'same-origin',
+  'x-permitted-cross-domain-policies': 'none',
   'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
 }
 const ASSET_CSP =
@@ -147,6 +156,17 @@ async function initSchema(db) {
       )
     `),
     db.prepare(`
+      CREATE TABLE IF NOT EXISTS feedback (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL DEFAULT '',
+        email TEXT NOT NULL DEFAULT '',
+        category TEXT NOT NULL DEFAULT 'general',
+        message TEXT NOT NULL,
+        is_read INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+      )
+    `),
+    db.prepare(`
       CREATE TABLE IF NOT EXISTS rate_limits (
         bucket TEXT PRIMARY KEY,
         window_start INTEGER NOT NULL,
@@ -156,6 +176,7 @@ async function initSchema(db) {
     db.prepare('CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_ratings_post ON ratings(post_id)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_ratings_recent ON ratings(post_id, updated_at)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at DESC)'),
     ...SAMPLE_POSTS.map((post) =>
       db
         .prepare(`
@@ -308,17 +329,52 @@ function isSameOrigin(request) {
   return true
 }
 
-async function readJson(request, maxChars = MAX_BODY_CHARS) {
+// Read the body in chunks and stop as soon as it passes the cap, so a chunked
+// request cannot make the Worker buffer an unlimited amount of data first.
+async function readBodyText(request, maxChars = MAX_BODY_CHARS) {
+  const maxBytes = maxChars * 4
   const declared = Number(request.headers.get('content-length') || 0)
-  if (declared > maxChars) {
+  if (Number.isFinite(declared) && declared > maxBytes) {
     return { error: 'The message is too large.', status: 413 }
   }
-  let text
+  if (!request.body) return { text: '' }
+
+  const reader = request.body.getReader()
+  const chunks = []
+  let total = 0
   try {
-    text = await request.text()
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value || !value.byteLength) continue
+      total += value.byteLength
+      if (total > maxBytes) {
+        try {
+          await reader.cancel()
+        } catch {
+          // Ignore cancel errors.
+        }
+        return { error: 'The message is too large.', status: 413 }
+      }
+      chunks.push(value)
+    }
   } catch {
     return { error: 'Could not read the request body.', status: 400 }
   }
+
+  const bytes = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return { text: new TextDecoder().decode(bytes) }
+}
+
+async function readJson(request, maxChars = MAX_BODY_CHARS) {
+  const result = await readBodyText(request, maxChars)
+  if (result.error) return result
+  const text = result.text
   if (text.length > maxChars) {
     return { error: 'The message is too large.', status: 413 }
   }
@@ -335,11 +391,11 @@ async function readJson(request, maxChars = MAX_BODY_CHARS) {
 }
 
 function clientIp(request) {
-  const ip =
-    request.headers.get('cf-connecting-ip') ||
-    (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() ||
-    'unknown'
-  return ip.slice(0, 64)
+  // The Cloudflare edge sets CF-Connecting-IP and overwrites any client value.
+  // Do not fall back to X-Forwarded-For: callers can set it freely, which would
+  // let them pick a fresh rate-limit bucket on every request.
+  const ip = (request.headers.get('cf-connecting-ip') || '').trim()
+  return ip ? ip.slice(0, 64) : 'unknown'
 }
 
 // Store only a hash of the IP address in the rate limit table, never the raw IP.
@@ -465,9 +521,104 @@ function rowToPost(row, voterId = '') {
   }
 }
 
-function voterFromRequest(request) {
-  const raw = request.headers.get('x-voter-id') || ''
-  return VOTER_RE.test(raw) ? raw : ''
+function bytesToBase64Url(bytes) {
+  let binary = ''
+  for (const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte)
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
+}
+
+function base64UrlToBytes(text) {
+  const padded = text.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((text.length + 3) % 4)
+  const binary = atob(padded)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return bytes
+}
+
+const hmacKeys = new Map()
+
+function hmacKey(secret) {
+  let key = hmacKeys.get(secret)
+  if (!key) {
+    key = crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign', 'verify']
+    )
+    hmacKeys.set(secret, key)
+  }
+  return key
+}
+
+// Signing key for anonymous browser sessions. In production this must come from
+// Worker secrets; local development may run without .dev.vars.
+function sessionSecret(request, env) {
+  const configured = env.SESSION_SECRET || env.TURNSTILE_SECRET_KEY
+  if (configured) return configured
+  return isLocalHost(new URL(request.url).hostname) ? LOCAL_SESSION_SECRET : ''
+}
+
+function readCookie(request, name) {
+  const header = request.headers.get('cookie') || ''
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=')
+    if (index < 0) continue
+    if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim()
+  }
+  return ''
+}
+
+async function verifyVoterValue(secret, raw) {
+  const dot = raw.lastIndexOf('.')
+  if (dot < 1) return ''
+  const voterId = raw.slice(0, dot)
+  if (!VOTER_RE.test(voterId)) return ''
+  let signature
+  try {
+    signature = base64UrlToBytes(raw.slice(dot + 1))
+  } catch {
+    return ''
+  }
+  const key = await hmacKey(secret)
+  const valid = await crypto.subtle.verify(
+    'HMAC',
+    key,
+    signature,
+    new TextEncoder().encode(`voter:${voterId}`)
+  )
+  return valid ? voterId : ''
+}
+
+// The voter ID comes from a signed HttpOnly cookie issued by this Worker, never
+// from a caller-supplied header.
+async function voterFromRequest(request, env) {
+  const secret = sessionSecret(request, env)
+  if (!secret) return ''
+  const raw = readCookie(request, VOTER_COOKIE)
+  if (!raw) return ''
+  return verifyVoterValue(secret, raw)
+}
+
+async function issueVoterCookie(request, env, voterId) {
+  const secret = sessionSecret(request, env)
+  if (!secret) return ''
+  const key = await hmacKey(secret)
+  const signature = bytesToBase64Url(
+    await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`voter:${voterId}`))
+  )
+  const url = new URL(request.url)
+  const secure = url.protocol === 'https:' || !isLocalHost(url.hostname)
+  const parts = [
+    `${VOTER_COOKIE}=${voterId}.${signature}`,
+    'Path=/',
+    `Max-Age=${VOTER_COOKIE_MAX_AGE}`,
+    'HttpOnly',
+    'SameSite=Lax',
+  ]
+  if (secure) parts.push('Secure')
+  return parts.join('; ')
 }
 
 // The first three placeholders are the trending cutoff and the browser ID
@@ -504,10 +655,10 @@ async function getPost(db, id, voterId) {
 
 // ---------- Route handlers ----------
 
-async function listPosts(request, db) {
+async function listPosts(request, db, env) {
   const readLimit = await checkRateLimit(request, db, 'read')
   if (!readLimit.allowed) return tooManyRequests(readLimit.retryAfter)
-  const voterId = voterFromRequest(request)
+  const voterId = await voterFromRequest(request, env)
   const url = new URL(request.url)
 
   // Page through the list so one request cannot ask for the whole table.
@@ -532,10 +683,41 @@ async function listPosts(request, db) {
   })
 }
 
+async function createSession(request, db, env) {
+  if (!isSameOrigin(request)) {
+    return json({ error: 'This request must come from the Curebox page.' }, 403)
+  }
+  const sessionLimit = await checkRateLimit(request, db, 'session')
+  if (!sessionLimit.allowed) return tooManyRequests(sessionLimit.retryAfter)
+  if (await voterFromRequest(request, env)) return json({ ready: true })
+
+  const parsed = await readJson(request)
+  if (parsed.error) return json({ error: parsed.error }, parsed.status)
+
+  const bot = await verifyTurnstile(request, env, parsed.body.turnstileToken)
+  if (!bot.ok) {
+    if (bot.unavailable) {
+      return json({ error: 'Browser checks are not set up on this site yet.' }, 503)
+    }
+    return json({ error: 'The browser check failed. Refresh the page and try again.' }, 403)
+  }
+
+  const voterId = crypto.randomUUID()
+  const cookie = await issueVoterCookie(request, env, voterId)
+  if (!cookie) {
+    return json({ error: 'Browser verification is not set up on this site yet.' }, 503)
+  }
+  return json({ ready: true }, 200, { 'Set-Cookie': cookie })
+}
+
 async function verifyTurnstile(request, env, token) {
   const secret = env.TURNSTILE_SECRET_KEY
-  // Without a secret, the bot check is off (local development only).
-  if (!secret) return { ok: true }
+  if (!secret) {
+    // Local development without .dev.vars may skip the check; a public host
+    // refuses writes instead of silently turning bot protection off.
+    if (isLocalHost(new URL(request.url).hostname)) return { ok: true }
+    return { ok: false, unavailable: true }
+  }
   if (typeof token !== 'string' || token.length < 10 || token.length > 2048) {
     return { ok: false }
   }
@@ -631,6 +813,9 @@ async function createPost(request, db, env) {
 
   const bot = await verifyTurnstile(request, env, body.turnstileToken)
   if (!bot.ok) {
+    if (bot.unavailable) {
+      return json({ error: 'Browser checks are not set up on this site yet.' }, 503)
+    }
     return json({ error: 'The bot check failed. Refresh the page and try again.' }, 403)
   }
 
@@ -647,7 +832,12 @@ async function createPost(request, db, env) {
     return json({ error: 'That entry is already on the board.' }, 409)
   }
 
-  const voterId = voterFromRequest(request)
+  let voterId = await voterFromRequest(request, env)
+  let newSessionCookie = ''
+  if (!voterId) {
+    voterId = crypto.randomUUID()
+    newSessionCookie = await issueVoterCookie(request, env, voterId)
+  }
   const id = crypto.randomUUID()
   const createdAt = new Date().toISOString()
   await db
@@ -659,18 +849,18 @@ async function createPost(request, db, env) {
     .run()
 
   const post = await getPost(db, id, voterId)
-  return json({ post }, 201)
+  return json({ post }, 201, newSessionCookie ? { 'Set-Cookie': newSessionCookie } : {})
 }
 
-async function ratePost(request, db, postId) {
+async function ratePost(request, db, env, postId) {
   if (!isSameOrigin(request)) {
     return json({ error: 'This request must come from the Curebox page.' }, 403)
   }
   const voteLimit = await checkRateLimit(request, db, 'vote')
   if (!voteLimit.allowed) return tooManyRequests(voteLimit.retryAfter)
-  const voterId = voterFromRequest(request)
+  const voterId = await voterFromRequest(request, env)
   if (!voterId) {
-    return json({ error: 'A valid browser ID is required to rate.' }, 400)
+    return json({ error: 'Verify your browser first. Refresh the page and try again.' }, 401)
   }
   const parsed = await readJson(request)
   if (parsed.error) return json({ error: parsed.error }, parsed.status)
@@ -752,15 +942,15 @@ async function ratePost(request, db, postId) {
   return json({ post: updated })
 }
 
-async function meTooPost(request, db, postId) {
+async function meTooPost(request, db, env, postId) {
   if (!isSameOrigin(request)) {
     return json({ error: 'This request must come from the Curebox page.' }, 403)
   }
   const voteLimit = await checkRateLimit(request, db, 'vote')
   if (!voteLimit.allowed) return tooManyRequests(voteLimit.retryAfter)
-  const voterId = voterFromRequest(request)
+  const voterId = await voterFromRequest(request, env)
   if (!voterId) {
-    return json({ error: 'A valid browser ID is required.' }, 400)
+    return json({ error: 'Verify your browser first. Refresh the page and try again.' }, 401)
   }
   const parsed = await readJson(request)
   if (parsed.error) return json({ error: parsed.error }, parsed.status)
@@ -795,15 +985,15 @@ async function meTooPost(request, db, postId) {
   return json({ post: updated })
 }
 
-async function reportPost(request, db, postId) {
+async function reportPost(request, db, env, postId) {
   if (!isSameOrigin(request)) {
     return json({ error: 'This request must come from the Curebox page.' }, 403)
   }
   const reportLimit = await checkRateLimit(request, db, 'report')
   if (!reportLimit.allowed) return tooManyRequests(reportLimit.retryAfter)
-  const voterId = voterFromRequest(request)
+  const voterId = await voterFromRequest(request, env)
   if (!voterId) {
-    return json({ error: 'A valid browser ID is required to report.' }, 400)
+    return json({ error: 'Verify your browser first. Refresh the page and try again.' }, 401)
   }
 
   const post = await db.prepare('SELECT id, is_hidden FROM posts WHERE id = ?').bind(postId).first()
@@ -818,11 +1008,68 @@ async function reportPost(request, db, postId) {
     .prepare('SELECT COUNT(*) AS total FROM reports WHERE post_id = ?')
     .bind(postId)
     .first()
-  const hidden = Number(countRow && countRow.total) >= REPORT_HIDE_THRESHOLD
-  if (hidden) {
-    await db.prepare('UPDATE posts SET is_hidden = 1 WHERE id = ?').bind(postId).run()
+  // Reports flag a post for manual review. They never hide it automatically,
+  // so a few reports cannot bury a post.
+  return json({ reported: true, hidden: false, reportCount: Number(countRow && countRow.total) || 0 })
+}
+
+// ---------- Feedback ----------
+
+async function createFeedback(request, db, env) {
+  const feedbackLimit = await checkRateLimit(request, db, 'feedback')
+  if (!feedbackLimit.allowed) return tooManyRequests(feedbackLimit.retryAfter)
+  const parsed = await readJson(request)
+  if (parsed.error) return json({ error: parsed.error }, parsed.status)
+  const { body } = parsed
+
+  // Hidden honeypot field: real visitors never see or fill it.
+  if (isString(body.website) && body.website.trim() !== '') {
+    return json({ error: 'Could not send this feedback. Please try again.' }, 400)
   }
-  return json({ reported: true, hidden })
+  if (
+    (body.category !== undefined && !isString(body.category)) ||
+    (body.name !== undefined && !isString(body.name)) ||
+    (body.email !== undefined && !isString(body.email)) ||
+    (body.message !== undefined && !isString(body.message)) ||
+    (body.turnstileToken !== undefined && !isString(body.turnstileToken))
+  ) {
+    return json({ error: 'Check the form fields and try again.' }, 400)
+  }
+
+  const category = isString(body.category) ? body.category.trim().toLowerCase() : 'general'
+  if (!FEEDBACK_CATEGORIES.has(category)) {
+    return json({ error: 'Choose a feedback type.' }, 400)
+  }
+  const name = cleanLine(body.name)
+  const email = isString(body.email) ? body.email.trim() : ''
+  const message = cleanParagraph(body.message)
+  if (charLength(name) > 60) {
+    return json({ error: 'Keep your name under 60 characters.' }, 400)
+  }
+  if (email && (charLength(email) > 120 || !EMAIL_RE.test(email))) {
+    return json({ error: 'Enter a valid email address, or leave it blank.' }, 400)
+  }
+  const messageLength = charLength(message)
+  if (messageLength < 10 || messageLength > 1000) {
+    return json({ error: 'Write a message with 10 to 1000 characters.' }, 400)
+  }
+
+  const bot = await verifyTurnstile(request, env, body.turnstileToken)
+  if (!bot.ok) {
+    if (bot.unavailable) {
+      return json({ error: 'Browser checks are not set up on this site yet.' }, 503)
+    }
+    return json({ error: 'The browser check failed. Refresh the page and try again.' }, 403)
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO feedback (id, name, email, category, message, is_read, created_at)
+       VALUES (?, ?, ?, ?, ?, 0, ?)`
+    )
+    .bind(crypto.randomUUID(), name, email, category, message, new Date().toISOString())
+    .run()
+  return json({ ok: true }, 201)
 }
 
 // ---------- Static assets ----------
@@ -873,7 +1120,8 @@ export default {
       if (request.method !== 'GET') {
         return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET' })
       }
-      return json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY || '' })
+      const hasSession = Boolean(await voterFromRequest(request, env))
+      return json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY || '', hasSession })
     }
 
     if (!env.DB) {
@@ -883,8 +1131,22 @@ export default {
     try {
       await ensureSchema(env.DB)
 
+      if (url.pathname === '/api/feedback') {
+        if (request.method !== 'POST') {
+          return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' })
+        }
+        return await createFeedback(request, env.DB, env)
+      }
+
+      if (url.pathname === '/api/session') {
+        if (request.method !== 'POST') {
+          return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' })
+        }
+        return await createSession(request, env.DB, env)
+      }
+
       if (url.pathname === '/api/posts') {
-        if (request.method === 'GET') return await listPosts(request, env.DB)
+        if (request.method === 'GET') return await listPosts(request, env.DB, env)
         if (request.method === 'POST') return await createPost(request, env.DB, env)
         return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET, POST' })
       }
@@ -902,7 +1164,7 @@ export default {
         if (request.method !== 'POST') {
           return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' })
         }
-        return await ratePost(request, env.DB, rateMatch[1])
+        return await ratePost(request, env.DB, env, rateMatch[1])
       }
 
       const meTooMatch = url.pathname.match(/^\/api\/posts\/([^/]+)\/metoo$/)
@@ -911,7 +1173,7 @@ export default {
         if (request.method !== 'POST') {
           return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' })
         }
-        return await meTooPost(request, env.DB, meTooMatch[1])
+        return await meTooPost(request, env.DB, env, meTooMatch[1])
       }
 
       const reportMatch = url.pathname.match(/^\/api\/posts\/([^/]+)\/report$/)
@@ -920,7 +1182,7 @@ export default {
         if (request.method !== 'POST') {
           return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' })
         }
-        return await reportPost(request, env.DB, reportMatch[1])
+        return await reportPost(request, env.DB, env, reportMatch[1])
       }
 
       return json({ error: 'Not found.' }, 404)

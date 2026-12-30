@@ -1072,6 +1072,18 @@ function renderStandoutList() {
   })
 }
 
+function renderPlacesMore(total) {
+  if (!els.placesMore || !els.placesMoreBtn) return
+  const hasMore = total > PLACES_PREVIEW
+  els.placesMore.hidden = !hasMore
+  if (!hasMore) return
+  const remaining = total - PLACES_PREVIEW
+  const shown = placesExpanded ? total : PLACES_PREVIEW
+  els.placesMoreLabel.textContent = placesExpanded ? 'Show top 10' : `Load more (${remaining} more)`
+  els.placesMoreBtn.setAttribute('aria-expanded', String(placesExpanded))
+  els.placesMoreNote.textContent = `Showing ${shown} of ${total} ${plural(total, 'place', 'places')}`
+}
+
 function renderPlacesList() {
   const s = state.stats
   const listEl = $('#places-list')
@@ -1080,14 +1092,16 @@ function renderPlacesList() {
   const srEl = $('#places-sr')
   if (!s || !s.places.length) {
     listEl.replaceChildren()
+    if (els.placesMore) els.placesMore.hidden = true
     return
   }
-  const places = s.places.slice()
+  const allPlaces = s.places.slice()
   if (placeSort === 'name') {
-    places.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+    allPlaces.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
   } else {
-    places.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+    allPlaces.sort((a, b) => b.total - a.total || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
   }
+  const places = placesExpanded ? allPlaces : allPlaces.slice(0, PLACES_PREVIEW)
   const namedCount = s.places.filter((place) => place.linkable).length
   badge.textContent = `${namedCount} ${plural(namedCount, 'place', 'places')}`
   srEl.replaceChildren(
@@ -1101,7 +1115,7 @@ function renderPlacesList() {
     ? `${s.leadPlace.name} leads with ${formatNumber(s.leadPlace.total)} ${plural(s.leadPlace.total, 'entry', 'entries')}. Pick a place to open it on the board.`
     : 'No places have been named yet.'
 
-  const max = Math.max(...places.map((place) => place.total), 1)
+  const max = Math.max(...allPlaces.map((place) => place.total), 1)
   listEl.replaceChildren()
   for (const place of places) {
     const row = place.linkable ? make('a', 'place-row') : make('div', 'place-row is-static')
@@ -1121,13 +1135,17 @@ function renderPlacesList() {
     row.append(make('span', 'place-name', place.name), bar, make('span', 'place-count', formatNumber(place.total)))
     listEl.append(row)
   }
+  renderPlacesMore(allPlaces.length)
 }
 
 // ---------- State & loading ----------
 
+const PLACES_PREVIEW = 10
+
 const state = { loading: false, stats: null }
 let standoutKind = 'problem'
 let placeSort = 'count'
+let placesExpanded = false
 
 const els = {
   loading: $('#stats-loading'),
@@ -1140,6 +1158,10 @@ const els = {
   retry: $('#stats-retry'),
   updated: $('#stats-updated'),
   pulseList: $('#pulse-list'),
+  placesMore: $('#places-more'),
+  placesMoreBtn: $('#places-more-btn'),
+  placesMoreLabel: $('#places-more-label'),
+  placesMoreNote: $('#places-more-note'),
 }
 
 function setView(view) {
@@ -1310,8 +1332,25 @@ function bindEvents() {
       const next = button.dataset.placeSort === 'name' ? 'name' : 'count'
       if (next === placeSort) return
       placeSort = next
+      placesExpanded = false
       for (const other of sortButtons) other.setAttribute('aria-pressed', String(other === button))
       renderPlacesList()
+    })
+  }
+
+  if (els.placesMoreBtn) {
+    els.placesMoreBtn.addEventListener('click', () => {
+      const wasExpanded = placesExpanded
+      placesExpanded = !placesExpanded
+      renderPlacesList()
+      if (wasExpanded) {
+        els.placesMoreBtn.scrollIntoView({
+          block: 'nearest',
+          behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+        })
+      }
+      const total = state.stats ? state.stats.places.length : 0
+      announce(placesExpanded ? `Showing all ${total} places.` : 'Showing the top 10 places.')
     })
   }
 }

@@ -1,17 +1,42 @@
 # Curebox
 
 A simple shared inbox for everyday problems and ideas from people around the world.
-Visitors can read posts, rate them, and add their own. No account is needed.
+Visitors can read posts, rate them, add their own and send private feedback. No
+account is needed. Reports and feedback are saved in D1 for manual review; there is
+no separate moderation dashboard or login.
 
 ## What it does
 
 - **Pistachio, frost and iced denim theme:** a light noticeboard look built from
   pistachio green (`#B9C255`), frost blue (`#E6F1FA`) and iced denim (`#2F6EA8`
-  fills with `#5798D7` accents), with a moving ticker, bold display type,
-  hard-shadow cards and an iced denim Trending note. Text colours meet WCAG AA
-  contrast in both light and dark mode.
-- **Light and dark mode:** the sun/moon button in the header switches the theme.
-  The choice is saved in the browser; a new visitor starts with the system setting.
+  fills with `#5798D7` accents), with a moving ticker, bold display type and
+  hard-shadow cards. Text colours meet WCAG AA contrast in both light and dark mode.
+- **Light and dark mode:** the sun/moon button in the header switches the theme on
+  every page. The choice is saved in the browser; a new visitor starts with the
+  system setting.
+- **Pages:** the board (`/`), Trending (`/trending`), Stats (`/stats`), Our goal
+  (`/goal`) and Feedback (`/feedback`). Every page shares a header and footer. The
+  header navigation lists the board, how it works, Trending, Feedback and Our goal;
+  Stats, the theme toggle and the primary button sit on the right. The footer links
+  to the same five sections. A mobile navigation strip repeats those links.
+- **Trending page:** shows the top 10 ideas and top 10 problems from votes cast in
+  the last 7 days. Entries with no recent votes are left out. Ties go to the higher
+  rating score, then total votes, then the newest entry. Every entry opens its card
+  on the board. Trending is not shown on the board itself.
+- **Stats page:** charts and totals for both inboxes, including a places chart.
+  "Every place on the board" starts with the top 10 places and has a **Load more**
+  button to reveal the rest, then **Show top 10** to collapse again. Changing the
+  sort between count and name resets the list to 10.
+- **Our goal page:** explains the mission in plain language — let people list their
+  problems and ideas so anyone can find ideas to solve them. It has an animated
+  problem → idea → fix orbit, pointer parallax, hover states on cards, scroll
+  reveals and a reduced-motion fallback.
+- **Feedback page:** one focused card for sending an optional, private note to the
+  site owner. Visitors pick a type (General note, Site idea, Something broke, Kind
+  words), can add a name and email or stay anonymous, and write 10–1000 characters
+  with a live counter. A honeypot field and Turnstile block bots. Notes are stored in
+  D1, are never returned by the public API, and can be checked in the Cloudflare D1
+  console or with Wrangler.
 - **Two inboxes:** Problems and Ideas. There are no other sections.
 - **Problems:** visitors rate how serious the problem is from 1 to 5. The card shows
   the severity percentage (average rating ÷ 5), a bar, and a severity label.
@@ -22,9 +47,6 @@ Visitors can read posts, rate them, and add their own. No account is needed.
   text. Switching tabs no longer leaks one inbox's view into the other. The current
   view is also written to the URL (`kind`, `sort`, `rating`, `q`, `post`), so a
   refresh or shared link restores the same inbox, search, filter, sort and open post.
-- **Trending box:** a separate box shows the top three problems and top three ideas
-  from votes cast in the last 7 days. Ties go to the higher rating percentage.
-  Click an item to open it in its inbox.
 - **Search:** a search bar filters the current inbox by title, description and place.
   It works together with the rating filter and sort. When nothing matches, the empty
   state offers a **Clear search & filters** button.
@@ -35,9 +57,12 @@ Visitors can read posts, rate them, and add their own. No account is needed.
   problem card lists its fixes. Click a fix or a problem to jump to it. When a problem
   has more than two fixes, **More: N more fixes** expands the rest inline.
 - **Report:** cards have a **Report** button that asks for a second click to confirm.
-  The API hides a post from all lists after 3 different browsers report it. Reported
-  posts are remembered in this browser. New posts with common rude words, vulgar
-  terms or abusive language are blocked. The form warns as you type, and the server
+  Reporting needs a verified browser session and saves a report row for manual
+  review; it never hides the post automatically, no matter how many people report
+  it. The toast says the report was sent for review, and reported posts are
+  remembered in this browser. New posts with common rude words, vulgar terms or
+  abusive language are blocked, including spaced-out letters, zero-width characters
+  and common look-alike characters. The form warns you as you type, and the server
   checks again before saving.
 - **Copy link:** every card has a **Link** button that copies a direct URL to that
   post. Opening the link switches to the right inbox and highlights the post.
@@ -51,39 +76,50 @@ Visitors can read posts, rate them, and add their own. No account is needed.
   or city. The form preselects the inbox you are viewing, and live counters show the
   title and description length. A Cloudflare Turnstile check and a hidden honeypot
   field block bots, and a note warns visitors not to add private details.
-- **One rating per browser:** a random browser ID is kept in `localStorage`. Visitors
-  can change or remove their rating. There are no accounts.
-- Five starter posts are marked **Example** so the inboxes are not empty on day one.
+- **One rating per browser:** the Worker issues a signed `HttpOnly` browser-session
+  cookie after a Turnstile check. Visitors can change or remove their rating.
+  There are no accounts.
+- Fifty starter posts are marked **Example** so the inboxes are not empty on day one.
 
 ## Stack
 
-- Plain HTML, CSS and JavaScript built by Vite (`index.html`, `src/`).
+- Plain HTML, CSS and JavaScript built by Vite (`index.html`, `trending.html`,
+  `stats.html`, `goal.html`, `feedback.html`, `404.html`, `src/`).
 - A Cloudflare Worker (`worker/index.js`) serves the built site and the JSON API.
-- One Cloudflare D1 database, bound as `DB`, stores `posts` and `ratings`.
-  Tables, indexes and small data upgrades run on the first API request.
+- One Cloudflare D1 database, bound as `DB`, stores `posts`, `ratings`, `me_toos`,
+  `reports`, `feedback` and `rate_limits`. Tables, indexes and small data upgrades
+  run on the first API request.
 
 ### Upgrading from the first version
 
 `initSchema` adds missing columns (`not_good_count`, `fix_for`, `is_hidden`,
-`owner_id`), creates the `me_toos`, `reports` and `rate_limits` tables, and changes
-any old `app` posts to `idea`. Existing good-idea votes stay as good votes. Posts
-created before `owner_id` existed have no owner, so they cannot be deleted by
-visitors.
+`owner_id`), creates the `me_toos`, `reports`, `feedback` and `rate_limits` tables,
+and changes any old `app` posts to `idea`. Existing good-idea votes stay as good
+votes. Posts created before `owner_id` existed have no owner, so they cannot be
+deleted by visitors.
 
 ## Run locally
 
 ```sh
-bun install
-bun run build
-bun run dev
+npm install
+npm run build
+npm run dev
 ```
 
-`bun run dev` starts Wrangler on `http://127.0.0.1:8787` and serves the built `dist/`
+`npm run dev` starts Wrangler on `http://127.0.0.1:8787` and serves the built `dist/`
 folder plus the API. It uses a local D1 database under `.wrangler/`, so local test
-data never touches the deployed preview database.
+data never touches the deployed preview database. Restart `npm run dev` after
+changing `.dev.vars` so the Worker picks up the new values.
 
-For UI-only work with hot reload, use `bun run dev:ui` (Vite) and open the URL it
-prints. Do not rebuild `dist/` while `bun run dev` is running.
+Local pages: `/` (board), `/trending`, `/stats`, `/goal` and `/feedback`.
+
+Copy `.dev.vars.example` to `.dev.vars` for local development. It needs
+`TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` (Cloudflare's always-pass test keys
+work locally). `SESSION_SECRET` is optional and signs browser-session cookies.
+`.dev.vars` is ignored by Git; never commit real secrets.
+
+For UI-only work with hot reload, use `npm run dev:ui` (Vite) and open the URL it
+prints. Do not rebuild `dist/` while `npm run dev` is running.
 
 ## API
 
@@ -91,51 +127,73 @@ All responses are JSON. Write requests must come from the same site.
 
 | Method | Path | Body | Result |
 | --- | --- | --- | --- |
-| `GET` | `/api/config` | — | `{ turnstileSiteKey }` for the browser widget. |
-| `GET` | `/api/posts?limit=100&offset=0` | — | `{ posts, pagination: { limit, offset, hasMore } }`. Newest first. `limit` is 1–100 (default 50), up to 500 posts in total. Send `X-Voter-Id` to get your own `userRating` and `isOwner`. |
-| `POST` | `/api/posts` | `{ kind, title, description, country, fixFor, website, turnstileToken }` plus `X-Voter-Id` header | `201 { post }`. `kind` is `problem` or `idea`. `fixFor` is an optional problem ID, used only for ideas. `website` is the honeypot field and must stay empty. `turnstileToken` comes from the bot check. Exact repeats return `409`. |
-| `POST` | `/api/posts/:id/rate` | `{ value }` plus `X-Voter-Id` header | `{ post }`. Problems take `1`–`5`. Ideas take `1` for good idea and `0` for not for me. `null` removes your rating. |
-| `POST` | `/api/posts/:id/metoo` | `{ value }` plus `X-Voter-Id` header | `{ post }`. Problems only. `true` adds a me too, `false` removes it. |
-| `POST` | `/api/posts/:id/report` | `X-Voter-Id` header | `{ reported, hidden }`. Hides the post when 3 different browsers report it. |
+| `GET` | `/api/config` | — | `{ turnstileSiteKey, hasSession }` for the browser widget and session check. |
+| `POST` | `/api/session` | `{ turnstileToken }` | `{ ready: true }` and sets the signed `HttpOnly` anonymous browser-session cookie. Requests from the same browser without a cookie pass Turnstile once. |
+| `GET` | `/api/posts?limit=100&offset=0` | — | `{ posts, pagination: { limit, offset, hasMore } }`. Newest first. `limit` is 1–100 (default 50), up to 500 posts in total. The session cookie returns your own `userRating`, `userMeToo` and `isOwner`. |
+| `POST` | `/api/posts` | `{ kind, title, description, country, fixFor, website, turnstileToken }` | `201 { post }`. `kind` is `problem` or `idea`. `fixFor` is an optional problem ID, used only for ideas. `website` is the honeypot field and must stay empty. `turnstileToken` comes from the bot check. Exact repeats return `409`. A valid Turnstile token also starts a browser session when no cookie exists. |
+| `POST` | `/api/posts/:id/rate` | `{ value }` | `{ post }`. Needs the browser-session cookie. Problems take `1`–`5`. Ideas take `1` for good idea and `0` for not for me. `null` removes your rating. |
+| `POST` | `/api/posts/:id/metoo` | `{ value }` | `{ post }`. Needs the browser-session cookie. Problems only. `true` adds a me too, `false` removes it. |
+| `POST` | `/api/posts/:id/report` | — | `{ reported: true, hidden: false, reportCount }`. Needs the browser-session cookie. Saves a report for manual review; it never hides the post. If the post is already marked hidden in the database, returns `{ reported: true, hidden: true }`. One report per browser session. |
+| `POST` | `/api/feedback` | `{ category, name, email, message, website, turnstileToken }` | `201 { ok: true }`. `category` is `general` (default), `idea`, `bug` or `praise`. `name` (up to 60 chars) and `email` (valid address, up to 120 chars) are optional. `message` is 10–1000 characters. `website` is the honeypot field and must stay empty. `turnstileToken` comes from the bot check. |
 
-`DELETE /api/posts/:id` is closed to the public and returns `403`.
+There is no login or moderation API. A `DELETE` to a valid post ID returns `403`,
+unknown API paths return `404`, and there is no endpoint that lists, reads or deletes
+feedback.
 
 Each post includes `severityPercent` (problems), `goodPercent` (ideas), `fixFor`
 (the linked problem ID for ideas), `meTooCount`, `userMeToo`, `recentVotes`
 (votes in the last 7 days), `userRating` (your vote, or `null`), and `isOwner`
-(`true` when the `X-Voter-Id` header matches the browser that created the post).
+(`true` when the browser-session cookie matches the browser that created the post).
+The browser ID never comes from a request header; a client-supplied `X-Voter-Id`
+is ignored.
 
 Limits: title 5–100 characters, description 15–800 characters, country up to 60
-characters, request body up to 10,000 characters. The server checks types, lengths,
-required fields, allowed `kind` values, profanity, duplicate entries, the honeypot
-field and the Turnstile token. Hidden posts are left out of `GET /api/posts` and all
-public writes.
+characters, feedback name up to 60 characters, feedback email up to 120 characters,
+feedback message 10–1000 characters, request body up to 10,000 characters. The server
+checks types, lengths, required fields, allowed `kind` and feedback category values,
+profanity, duplicate entries, the honeypot field and the Turnstile token. Posts
+marked hidden in the database are left out of `GET /api/posts`, cannot be rated or
+marked Me-too and cannot be chosen as a fix target; reporting one simply returns
+`hidden: true`. Reports never hide a post.
 
-Rate limits per client IP: 5 new posts per minute, 60 reads per minute (board and
-stats pages), 150 votes or me-toos per minute and 20 reports per 10 minutes. Extra
+Rate limits per client IP: 5 new posts per minute, 20 new browser sessions per
+10 minutes, 60 reads per minute (board, stats and Trending), 150 votes or me-toos
+per minute, 20 reports per 10 minutes and 5 feedback notes per 10 minutes. Extra
 requests get status 429 with a `Retry-After` header; the page shows the wait time.
 Counters live in the `rate_limits` table and store only a hash of the IP address.
 
 ## Security
 
-- **XSS:** every entry, label and chart value is added to the DOM with `textContent`
-  and `createElement`; there is no `innerHTML`. The Content-Security-Policy allows
-  scripts only from this site and Cloudflare Turnstile.
+- **XSS:** every entry, label, feedback item, chart value and Trending row is added
+  to the DOM with `textContent` and `createElement`; there is no `innerHTML`. The
+  Content-Security-Policy allows scripts only from this site and Cloudflare Turnstile
+  and forbids inline scripts and styles.
 - **Injection:** every D1 query uses bound parameters (`?`). Table and column names
   in schema upgrades come from a fixed list, never from user input.
 - **Server validation:** the Worker checks field types, lengths, required fields,
-  allowed `kind` values, `fixFor` targets, rude words and duplicate entries. Browser
-  checks are only a convenience.
-- **Rate limits:** new posts, reads (board and stats), votes and reports all have
-  per-IP limits stored in D1. IP addresses are hashed before storage.
-- **Bots:** new posts need a Cloudflare Turnstile token verified on the server, plus
-  a hidden honeypot field. Duplicate entries are rejected with `409`.
+  allowed `kind` and feedback category values, `fixFor` targets, email format, rude
+  words, duplicates, honeypots and Turnstile. Browser checks are only a convenience.
+- **Rate limits:** new posts, reads (board, stats and Trending), votes, Me-toos,
+  reports and feedback all have per-IP limits stored in D1. IP addresses are hashed
+  before storage.
+- **Bots:** new posts, new browser sessions and feedback need a Cloudflare Turnstile
+  token verified on the server, plus a hidden honeypot field on posts and feedback.
+  On a public host a missing `TURNSTILE_SECRET_KEY` refuses writes instead of turning
+  the check off. Duplicate entries are rejected with `409`.
+- **Anonymous browser sessions:** after Turnstile passes, the Worker sets an
+  `HttpOnly`, `SameSite=Lax` signed cookie (`Secure` over HTTPS). Votes, Me-toos and
+  reports use that cookie, not a header or `localStorage` value, so scripts cannot
+  rotate `X-Voter-Id` headers to cast many votes or reports. A stolen or forged voter
+  cookie cannot report as another browser and reports are idempotent per voter.
 - **Database access:** the public API can add entries, read public entries, vote,
-  me-too and report. It cannot edit or delete. An entry hides after 3 different
-  browsers report it. No database credentials are sent to the browser.
-- **Secrets:** `TURNSTILE_SECRET_KEY` and `TURNSTILE_SITE_KEY` live in server
-  environment variables (`wrangler secret put` or the Cloudflare dashboard), never in
-  frontend code or Git. `.dev.vars` holds local test values and is ignored.
+  me-too, report and send feedback. It cannot edit, hide or delete entries, and it
+  cannot read or delete feedback. Reports only flag a post for manual review; they
+  never hide it. No database credentials are sent to the browser.
+- **Secrets:** `TURNSTILE_SECRET_KEY`, `TURNSTILE_SITE_KEY` and the optional
+  `SESSION_SECRET` live in server environment variables (`wrangler secret put` or
+  the Cloudflare dashboard), never in frontend code or Git. `SESSION_SECRET` signs
+  browser-session cookies and falls back to `TURNSTILE_SECRET_KEY` when unset.
+  `.dev.vars` holds local test values and is ignored by Git.
 - **Secrets and error details:** server errors return a generic message; the real
   error is logged with `console.error` in the Worker logs.
 - **Headers and HTTPS:** static files and API replies send Content-Security-Policy,
@@ -147,23 +205,52 @@ Counters live in the `rate_limits` table and store only a hash of the IP address
 - **Request size and lists:** JSON bodies are capped at 10,000 characters and
   `/api/posts` is paginated to at most 100 entries per request.
 - **Privacy and moderation:** the form warns visitors not to add names, phone numbers,
-  emails or other private details. IP addresses are never published. Visitors can
-  report entries, and an entry hides after 3 reports.
+  emails or other private details. IP addresses are never published and only a hash is
+  stored for rate limiting. Feedback is private: it is stored in D1 with an optional
+  name/email the visitor chooses to give and is never included in public API
+  responses. Visitors can report entries; a report saves a row for manual review
+  and never hides the post automatically.
+
+## Reviewing reports and feedback
+
+Reports and feedback live in D1. Review them in the Cloudflare dashboard's D1
+console or with Wrangler, for example:
+
+```sh
+npx wrangler d1 execute common-inbox-preview --remote --command "SELECT p.id, p.kind, p.title, COUNT(r.id) AS reports FROM reports r JOIN posts p ON p.id = r.post_id GROUP BY p.id ORDER BY reports DESC"
+npx wrangler d1 execute common-inbox-preview --remote --command "SELECT id, name, email, category, message, is_read, created_at FROM feedback ORDER BY created_at DESC"
+```
+
+Use the database name configured for the deployment in place of
+`common-inbox-preview`, or run the same queries against local data by leaving out
+`--remote`. Removing a post or feedback note directly in D1 is permanent. To hide a
+post without deleting it, set its `is_hidden` column to `1`; the public API then
+leaves it out. Reports do not change `is_hidden` on their own.
 
 ## Turnstile setup
 
 Create a Turnstile widget in the Cloudflare dashboard for this site, then set
 `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` as Worker secrets (for local work,
-`.dev.vars`). If `TURNSTILE_SECRET_KEY` is missing, new posts skip the bot check, so
-set both keys before a public launch. Cloudflare's always-pass test keys are in
-`.dev.vars.example` for local testing only.
+`.dev.vars`). The same sitekey is used for the post form, the feedback form and a
+background `interaction-only` check that starts a browser session, so Managed,
+Non-Interactive and Invisible widget modes all work. If `TURNSTILE_SECRET_KEY` is
+missing on a public host, new posts, new browser sessions and feedback are refused
+with `503`, so set both keys before a public launch. Cloudflare's always-pass test
+keys are in `.dev.vars.example` for local testing only. Optionally set
+`SESSION_SECRET` as an extra Worker secret for signing browser-session cookies;
+otherwise the Turnstile secret is used.
 
 ## Notes
 
-- Ratings are per browser, not per person. Clearing browser storage allows another vote.
-- Reports hide a post automatically after 3 different browsers, and a word list blocks
-  common rude words, vulgar terms and abusive language. There is no admin login yet.
-  Admin moderation can be added later.
+- Ratings are per browser-session cookie, not per person. Clearing cookies allows
+  another vote.
+- Reports save a row for manual review; they never hide a post automatically. A word
+  list blocks common rude words, vulgar terms and abusive language on posts.
+- Feedback notes are optional and private. Removing a note or post directly in D1
+  is permanent; posts also lose their ratings, Me-toos and reports, and ideas that
+  pointed to a deleted problem lose that link.
 - Local test environment variables go in `.dev.vars` (ignored by Git). Production
   values go in Cloudflare secrets.
 - Site ID and URLs are in `site.json`. `wrangler.jsonc` is only for local development.
+- New pages add shared theme/reveal helpers in `src/page-common.js`; CSP forbids
+  inline scripts and styles, so keep CSS and JS in bundled files.

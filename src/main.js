@@ -37,8 +37,6 @@ const LINKED_LABELS = {
 const LINKED_VALUES = new Set(['any', 'with', 'without'])
 const DAY_MS = 86_400_000
 const PAGE_SIZE = 10
-const VOTER_KEY = 'common-inbox-voter-v1'
-const VOTER_RE = /^[A-Za-z0-9-]{16,64}$/
 const POST_ID_RE = /^[A-Za-z0-9-]{1,64}$/
 const THEME_KEY = 'curebox-theme'
 const REPORTED_KEY = 'curebox-reported-v1'
@@ -121,11 +119,6 @@ const searchClear = $('#search-clear')
 const themeToggle = $('#theme-toggle')
 const inboxTabs = $$('.inbox-tab')
 const postTemplate = $('#post-template')
-const trendingEl = $('#trending')
-const trendProblemsEl = $('#trend-problems')
-const trendIdeasEl = $('#trend-ideas')
-const trendProblemsEmpty = $('#trend-problems-empty')
-const trendIdeasEmpty = $('#trend-ideas-empty')
 const composeDialog = $('#compose-dialog')
 const composeForm = $('#compose-form')
 const composeSubmit = $('#compose-submit')
@@ -141,10 +134,15 @@ const descriptionCount = $('#description-count')
 const toast = $('#toast')
 const srAnnouncer = $('#sr-announcer')
 const turnstileSlot = $('#compose-turnstile')
+const sessionTurnstileSlot = $('#session-turnstile')
 
 let turnstileToken = ''
 let turnstileWidgetId = null
 let turnstileSiteKey = ''
+let sessionWidgetId = null
+let sessionTokenWaiter = null
+let sessionReady = false
+let sessionPromise = null
 
 const numberFormat = new Intl.NumberFormat('en-US')
 const formatNumber = (value) => numberFormat.format(Number(value) || 0)
@@ -153,31 +151,8 @@ function currentView() {
   return state.views[state.activeKind]
 }
 
-// ---------- Browser identity (no account needed) ----------
-
-let memoryVoterId = ''
-
-function makeId() {
-  if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
-    return globalThis.crypto.randomUUID()
-  }
-  return `v-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`
-}
-
-function getVoterId() {
-  try {
-    const saved = window.localStorage.getItem(VOTER_KEY)
-    if (saved && VOTER_RE.test(saved)) return saved
-    const fresh = makeId()
-    window.localStorage.setItem(VOTER_KEY, fresh)
-    return fresh
-  } catch {
-    if (!memoryVoterId) memoryVoterId = makeId()
-    return memoryVoterId
-  }
-}
-
-const voterId = getVoterId()
+// Anonymous browser identity is kept in a signed HttpOnly cookie issued by the
+// Worker after a Turnstile check. Page scripts cannot read or forge it.
 
 function loadReported() {
   let ids = []
@@ -374,19 +349,6 @@ function pageForPost(post) {
   return index < 0 ? 1 : Math.floor(index / PAGE_SIZE) + 1
 }
 
-function getTrending(kind) {
-  return state.posts
-    .filter((post) => post.kind === kind && (post.recentVotes || 0) > 0)
-    .sort(
-      (a, b) =>
-        (b.recentVotes || 0) - (a.recentVotes || 0) ||
-        ratingValue(b) - ratingValue(a) ||
-        totalVotes(b) - totalVotes(a) ||
-        byNewest(a, b)
-    )
-    .slice(0, 3)
-}
-
 function postLink(post) {
   const params = new URLSearchParams()
   if (post.kind !== 'problem') params.set('kind', post.kind)
@@ -399,7 +361,7 @@ function postLink(post) {
 async function requestJson(url, options = {}) {
   let response
   try {
-    response = await fetch(url, options)
+    response = await fetch(url, { credentials: 'same-origin', ...options })
   } catch {
     throw new Error('Could not reach the server. Check your connection and try again.')
   }
@@ -434,7 +396,7 @@ async function loadPosts() {
     let offset = 0
     for (let page = 0; page < 6; page += 1) {
       const data = await requestJson(`/api/posts?limit=100&offset=${offset}`, {
-        headers: { Accept: 'application/json', 'X-Voter-Id': voterId },
+        headers: { Accept: 'application/json' },
         cache: 'no-store',
       })
       if (!data || !Array.isArray(data.posts)) {
@@ -471,12 +433,14 @@ async function ratePost(post, value) {
   if (card) setCardBusy(card, true)
 
   try {
+    if (!(await ensureSession())) {
+      throw new Error('Could not verify this browser. Refresh the page and try again.')
+    }
     const data = await requestJson(`/api/posts/${encodeURIComponent(post.id)}/rate`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        'X-Voter-Id': voterId,
       },
       body: JSON.stringify({ value }),
     })
@@ -542,12 +506,14 @@ async function toggleMeToo(post) {
   if (card) setCardBusy(card, true)
 
   try {
+    if (!(await ensureSession())) {
+      throw new Error('Could not verify this browser. Refresh the page and try again.')
+    }
     const data = await requestJson(`/api/posts/${encodeURIComponent(post.id)}/metoo`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        'X-Voter-Id': voterId,
       },
       body: JSON.stringify({ value: !post.userMeToo }),
     })
@@ -583,9 +549,12 @@ async function reportPostCard(post, button) {
   button.disabled = true
 
   try {
+    if (!(await ensureSession())) {
+      throw new Error('Could not verify this browser. Refresh the page and try again.')
+    }
     const data = await requestJson(`/api/posts/${encodeURIComponent(post.id)}/report`, {
       method: 'POST',
-      headers: { Accept: 'application/json', 'X-Voter-Id': voterId },
+      headers: { Accept: 'application/json' },
     })
     state.reported.add(post.id)
     saveReported()
@@ -599,7 +568,8 @@ async function reportPostCard(post, button) {
       }
       renderFeed()
       if (hadFocus) focusAfterRemoval()
-      const message = 'Thanks. We hid this post for review.'
+      // The post was already hidden by a moderator before this report landed.
+      const message = 'Thanks. This post is already hidden by a moderator.'
       showToast(message)
       srAnnouncer.textContent = message
       return
@@ -611,7 +581,8 @@ async function reportPostCard(post, button) {
       const target = $('.link-btn', newCard) || newCard
       target.focus({ preventScroll: true })
     }
-    const message = 'Thanks. We will take a look.'
+    // Reports only flag a post for review — a moderator decides whether to hide it.
+    const message = 'Thanks. Sent to a moderator for review.'
     showToast(message)
     srAnnouncer.textContent = message
   } catch (error) {
@@ -757,21 +728,118 @@ function resetTurnstile() {
   }
 }
 
+function renderSessionTurnstile() {
+  if (!window.turnstile || !sessionTurnstileSlot || !turnstileSiteKey || sessionWidgetId !== null) return
+  sessionWidgetId = window.turnstile.render(sessionTurnstileSlot, {
+    sitekey: turnstileSiteKey,
+    appearance: 'interaction-only',
+    execution: 'execute',
+    callback: (token) => {
+      const waiter = sessionTokenWaiter
+      sessionTokenWaiter = null
+      if (waiter) waiter.resolve(token || '')
+    },
+    'expired-callback': () => {},
+    'error-callback': () => {
+      const waiter = sessionTokenWaiter
+      sessionTokenWaiter = null
+      if (waiter) waiter.reject(new Error('The browser check failed.'))
+    },
+  })
+}
+
+function getSessionToken() {
+  return new Promise((resolve, reject) => {
+    if (!window.turnstile || !turnstileSiteKey || !sessionTurnstileSlot) {
+      reject(new Error('The browser check is not available.'))
+      return
+    }
+    renderSessionTurnstile()
+    if (sessionWidgetId === null) {
+      reject(new Error('The browser check is not available.'))
+      return
+    }
+    const timer = window.setTimeout(() => {
+      sessionTokenWaiter = null
+      reject(new Error('The browser check timed out.'))
+    }, 15_000)
+    sessionTokenWaiter = {
+      resolve: (token) => {
+        window.clearTimeout(timer)
+        resolve(token)
+      },
+      reject: (error) => {
+        window.clearTimeout(timer)
+        reject(error)
+      },
+    }
+    try {
+      window.turnstile.execute(sessionWidgetId)
+    } catch (error) {
+      window.clearTimeout(timer)
+      sessionTokenWaiter = null
+      reject(error)
+    }
+  })
+}
+
+function resetSessionTurnstile() {
+  if (window.turnstile && sessionWidgetId !== null) {
+    try {
+      window.turnstile.reset(sessionWidgetId)
+    } catch {
+      // A fresh widget can be rendered on the next attempt.
+    }
+  }
+}
+
+// Every visitor gets one signed anonymous browser session after a Turnstile
+// check. Votes, Me-toos and reports only count once per session.
+async function ensureSession() {
+  if (sessionReady) return true
+  if (sessionPromise) return sessionPromise
+  sessionPromise = (async () => {
+    try {
+      const payload = {}
+      if (turnstileSiteKey) {
+        const token = await getSessionToken()
+        if (!token) throw new Error('The browser check failed.')
+        payload.turnstileToken = token
+      }
+      const data = await requestJson('/api/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      if (!data || data.ready !== true) throw new Error('The browser could not be verified.')
+      sessionReady = true
+      return true
+    } catch {
+      return false
+    } finally {
+      resetSessionTurnstile()
+      sessionPromise = null
+    }
+  })()
+  return sessionPromise
+}
+
 async function initTurnstile() {
-  if (!turnstileSlot) return
   try {
     const data = await requestJson('/api/config', {
       headers: { Accept: 'application/json' },
       cache: 'no-store',
     })
-    const key = data && typeof data.turnstileSiteKey === 'string' ? data.turnstileSiteKey.trim() : ''
-    if (!key) return
-    turnstileSiteKey = key
-    await loadTurnstileScript()
-    renderTurnstile()
+    turnstileSiteKey = data && typeof data.turnstileSiteKey === 'string' ? data.turnstileSiteKey.trim() : ''
+    sessionReady = Boolean(data && data.hasSession)
+    if (turnstileSiteKey) {
+      await loadTurnstileScript()
+      renderTurnstile()
+    }
   } catch {
-    // If the check cannot load, the server still guards new entries.
+    // The page still loads; writes that need verification will explain the problem.
   }
+  if (!sessionReady) await ensureSession()
 }
 
 // ---------- Compose form ----------
@@ -810,12 +878,12 @@ async function handleComposeSubmit(event) {
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
-        'X-Voter-Id': voterId,
       },
       body: JSON.stringify(payload),
     })
     if (!data.post) throw new Error('The inbox sent an unexpected reply. Please try again.')
 
+    sessionReady = true
     const post = data.post
     state.posts = [post, ...state.posts.filter((item) => item.id !== post.id)]
     state.activeKind = KINDS[post.kind] ? post.kind : 'problem'
@@ -1046,7 +1114,6 @@ function renderFeed(options = {}) {
   const placePruned = syncControls()
   if (placePruned) writeUrl()
   listEl.textContent = ''
-  renderTrending()
 
   if (state.loading) {
     setFeedControlsDisabled(true)
@@ -1403,86 +1470,6 @@ function makeFixChip({ text, targetId, ariaLabel, action = '', iconName = 'wrenc
   textEl.textContent = text
   button.appendChild(textEl)
   return button
-}
-
-function renderTrending() {
-  renderTrendGroup('problem', trendProblemsEl, trendProblemsEmpty)
-  renderTrendGroup('idea', trendIdeasEl, trendIdeasEmpty)
-}
-
-function renderTrendGroup(kind, listEl, emptyEl) {
-  listEl.textContent = ''
-
-  if (state.loading) {
-    emptyEl.textContent = "Checking what's hot…"
-    emptyEl.hidden = false
-    return
-  }
-  if (state.error) {
-    emptyEl.textContent = 'Trending is unavailable right now.'
-    emptyEl.hidden = false
-    return
-  }
-
-  const posts = getTrending(kind)
-  if (posts.length === 0) {
-    emptyEl.textContent =
-      kind === 'problem'
-        ? "Nothing's hot yet. Rate a problem and start the spark."
-        : "Nothing's hot yet. Vote on an idea and start the spark."
-    emptyEl.hidden = false
-    return
-  }
-
-  emptyEl.hidden = true
-
-  posts.forEach((post, index) => {
-    const item = document.createElement('li')
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'trend-item'
-    button.dataset.id = post.id
-    button.dataset.kind = post.kind
-
-    const rank = document.createElement('span')
-    rank.className = 'trend-rank'
-    rank.textContent = String(index + 1)
-    rank.setAttribute('aria-hidden', 'true')
-
-    const body = document.createElement('span')
-    body.className = 'trend-body'
-
-    const title = document.createElement('span')
-    title.className = 'trend-title'
-    title.textContent = post.title
-
-    const meta = document.createElement('span')
-    meta.className = 'trend-meta'
-    const rawPercent = ratingPercent(post)
-    const hasScore = rawPercent !== null && rawPercent !== undefined
-    const percent = hasScore ? rawPercent : 0
-    const votes = post.recentVotes || 0
-    const scoreText = document.createElement('span')
-    scoreText.textContent =
-      kind === 'problem'
-        ? `${hasScore ? `${percent}%` : '—'} severity`
-        : `${hasScore ? `${percent}%` : '—'} good`
-    const voteText = document.createElement('span')
-    voteText.textContent = `${formatNumber(votes)} ${votes === 1 ? 'vote' : 'votes'} this week`
-    meta.append(scoreText, voteText)
-
-    const bar = document.createElement('span')
-    bar.className = 'trend-bar'
-    bar.setAttribute('aria-hidden', 'true')
-    const fill = document.createElement('span')
-    fill.style.width = `${percent}%`
-    bar.appendChild(fill)
-
-    body.append(title, meta, bar)
-    button.append(rank, body)
-    item.appendChild(button)
-    listEl.appendChild(item)
-  })
 }
 
 function openPost(post, options = {}) {
@@ -2024,13 +2011,6 @@ function bindEvents() {
     } else if (target.classList.contains('fix-btn')) {
       openCompose('idea', { fixFor: post.id })
     }
-  })
-
-  trendingEl.addEventListener('click', (event) => {
-    const target = event.target instanceof Element ? event.target.closest('.trend-item') : null
-    if (!target) return
-    const post = state.posts.find((item) => item.id === target.dataset.id)
-    if (post) openPost(post, { top: true })
   })
 
   window.addEventListener('popstate', () => {

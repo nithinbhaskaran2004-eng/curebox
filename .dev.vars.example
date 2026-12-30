@@ -2,3 +2,6 @@
 # Never commit .dev.vars or real secrets.
 TURNSTILE_SITE_KEY=1x00000000000000000000AA
 TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+# Optional: separate key for signing anonymous browser-session cookies.
+# Defaults to TURNSTILE_SECRET_KEY when left unset.
+# SESSION_SECRET=replace-with-a-long-random-string

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#e8f1f9" />
+    <script src="/theme-init.js"></script>
+    <meta
+      name="description"
+      content="See what's trending on Curebox: the top 10 ideas and top 10 problems from votes cast in the last seven days."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Trending — Curebox</title>
+  </head>
+  <body class="trending-page">
+    <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-logo" viewBox="0 0 32 32"><rect x="4.5" y="10.5" width="23" height="16.5" rx="4" /><path d="M11.5 10.5V8.5A2.5 2.5 0 0 1 14 6h4a2.5 2.5 0 0 1 2.5 2.5v2" /><path d="M16 14.8v8M12 18.8h8" /></symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></symbol>
+      <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6" /></symbol>
+      <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" /></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" /></symbol>
+      <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16" /><path d="M7.5 20v-5" /><path d="M12 20V9" /><path d="M16.5 20v-7.5" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z" /></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6" /><path d="M10 22h4" /><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z" /></symbol>
+      <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2.5l2.1 6.2 6.2 2.1-6.2 2.1L12 19.1l-2.1-6.2-6.2-2.1 6.2-2.1L12 2.5Z" fill="currentColor" stroke="none" /></symbol>
+      <symbol id="i-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8" /><path d="M15 7h6v6" /></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.4" /><path d="M4 4v4h4" /><path d="M4 13a8 8 0 0 0 14.6 4.4" /><path d="M20 20v-4h-4" /></symbol>
+    </svg>
+
+    <a class="skip-link" href="#main">Skip to trending</a>
+
+    <div class="ticker" aria-hidden="true">
+      <div class="ticker-track">
+        <div class="ticker-group">
+          <span>Problems in. Ideas out.</span><span class="ticker-star">✦</span>
+          <span>Rate what matters.</span><span class="ticker-star">✦</span>
+          <span>Good ideas rise.</span><span class="ticker-star">✦</span>
+          <span>No accounts. No noise.</span><span class="ticker-star">✦</span>
+          <span>Curebox — the internet's fix-it box</span><span class="ticker-star">✦</span>
+        </div>
+        <div class="ticker-group">
+          <span>Problems in. Ideas out.</span><span class="ticker-star">✦</span>
+          <span>Rate what matters.</span><span class="ticker-star">✦</span>
+          <span>Good ideas rise.</span><span class="ticker-star">✦</span>
+          <span>No accounts. No noise.</span><span class="ticker-star">✦</span>
+          <span>Curebox — the internet's fix-it box</span><span class="ticker-star">✦</span>
+        </div>
+      </div>
+    </div>
+
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="/" aria-label="Curebox home">
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#i-logo" /></svg></span>
+          <span>Cure<em>box</em></span>
+        </a>
+        <nav class="nav" aria-label="Main">
+          <a href="/#inbox">The board</a>
+          <a href="/#how">How it works</a>
+          <a href="/trending" aria-current="page">Trending</a>
+          <a href="/feedback">Feedback</a>
+          <a href="/goal">Our goal</a>
+        </nav>
+        <div class="header-actions">
+          <a class="nav-stats" href="/stats" aria-label="Board stats"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chart" /></svg>Stats</a>
+          <a class="icon-btn stats-shortcut" href="/stats" aria-label="Board stats" title="Board stats">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chart" /></svg>
+          </a>
+          <button class="icon-btn" type="button" id="theme-toggle" aria-label="Switch to dark mode" title="Switch to dark mode">
+            <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-moon" /></svg>
+            <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-sun" /></svg>
+          </button>
+          <a class="btn btn-primary btn-header header-cta" href="/#inbox" aria-label="Open the board">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg>
+            <span class="long">Open the board</span><span class="short">Board</span>
+          </a>
+        </div>
+      </div>
+      <nav class="mobile-nav" aria-label="Site sections">
+        <div class="wrap mobile-nav-inner">
+          <a href="/#inbox">The board</a>
+          <a href="/#how">How it works</a>
+          <a href="/trending" aria-current="page">Trending</a>
+          <a href="/feedback">Feedback</a>
+          <a href="/goal">Our goal</a>
+        </div>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section class="hero trending-hero wrap" aria-labelledby="trending-title">
+        <div class="hero-copy">
+          <p class="kicker"><span class="slash" aria-hidden="true">//</span> Trending</p>
+          <h1 id="trending-title"><span class="line">What's <span class="hl">hot</span></span><span class="line">right now.</span></h1>
+          <p class="hero-lead">The problems and ideas pulling the most votes this week. Every rating from the last seven days counts, so the list keeps moving as people weigh in.</p>
+          <div class="hero-actions">
+            <a class="btn btn-pistachio btn-hero" href="#hot-10">
+              See the top 10
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-down" /></svg>
+            </a>
+            <a class="btn btn-hero btn-hero-ghost" href="/#inbox">
+              Open the board
+              <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-right" /></svg>
+            </a>
+          </div>
+        </div>
+
+        <aside class="how-card trending-rule-card" aria-labelledby="trending-rule-title">
+          <span class="how-tape" aria-hidden="true"></span>
+          <p class="how-title" id="trending-rule-title"><span class="how-spark" aria-hidden="true"></span>How trending works</p>
+          <ol class="how-steps">
+            <li>
+              <span class="step-num s1" aria-hidden="true">1</span>
+              <p><strong>Fresh votes only.</strong> Ratings cast in the last 7 days set the pace.</p>
+            </li>
+            <li>
+              <span class="step-num s2" aria-hidden="true">2</span>
+              <p><strong>Most voted rises.</strong> Ties go to the higher rating score, then total votes.</p>
+            </li>
+            <li>
+              <span class="step-num s3" aria-hidden="true">3</span>
+              <p><strong>Top 10 each.</strong> The hottest 10 ideas and 10 problems make the cut.</p>
+            </li>
+          </ol>
+          <p class="how-foot">Open any entry to jump straight to its card on the board.</p>
+        </aside>
+      </section>
+
+      <section class="trending-shell wrap" id="hot-10" aria-labelledby="hot-title">
+        <div class="trending-heading" data-reveal>
+          <div>
+            <p class="eyebrow"><span class="slash" aria-hidden="true">//</span>The last 7 days</p>
+            <h2 class="section-title" id="hot-title">Top 10 this week</h2>
+          </div>
+          <p class="trending-heading-lead">Ranked by votes cast in the last seven days, then by rating score and total votes.</p>
+        </div>
+
+        <div id="trend-loading" class="feed-status trending-status" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Checking what's hot…</span>
+        </div>
+
+        <div id="trend-error" class="error-box trending-status" role="alert" hidden>
+          <p><strong>We couldn't load trending.</strong><span id="trend-error-text">Check your connection and try again.</span></p>
+          <button class="btn btn-ghost" type="button" id="trend-retry">Try again</button>
+        </div>
+
+        <div id="trend-empty" class="empty trending-status" hidden>
+          <span class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-trend" /></svg></span>
+          <h3>Nothing on the board yet</h3>
+          <p>Once people start dropping in problems and ideas, the hottest ones will show up here.</p>
+          <div class="empty-actions">
+            <a class="btn btn-primary" href="/?kind=problem#inbox">Drop a problem</a>
+            <a class="btn btn-ghost" href="/?kind=idea#inbox">Share an idea</a>
+          </div>
+        </div>
+
+        <div class="trending-columns" id="trending-content" hidden>
+          <article class="trend-panel is-ideas" id="top-ideas" aria-labelledby="top-ideas-title">
+            <header class="trend-panel-head">
+              <div class="trend-panel-id">
+                <span class="trend-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-bulb" /></svg></span>
+                <div>
+                  <p class="trend-panel-kicker">Ideas inbox</p>
+                  <h3 class="trend-panel-title" id="top-ideas-title">Top 10 ideas</h3>
+                </div>
+              </div>
+              <span class="trend-panel-badge">7-day heat</span>
+            </header>
+            <ol class="trending-list" id="trend-ideas" aria-label="Top 10 trending ideas"></ol>
+            <p class="trend-panel-foot">Ranked by votes in the last 7 days, then by good-idea score.</p>
+          </article>
+
+          <article class="trend-panel is-problems" id="top-problems" aria-labelledby="top-problems-title">
+            <header class="trend-panel-head">
+              <div class="trend-panel-id">
+                <span class="trend-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#i-alert" /></svg></span>
+                <div>
+                  <p class="trend-panel-kicker">Problems inbox</p>
+                  <h3 class="trend-panel-title" id="top-problems-title">Top 10 problems</h3>
+                </div>
+              </div>
+              <span class="trend-panel-badge">7-day heat</span>
+            </header>
+            <ol class="trending-list" id="trend-problems" aria-label="Top 10 trending problems"></ol>
+            <p class="trend-panel-foot">Ranked by votes in the last 7 days, then by severity score.</p>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <span class="footer-brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><use href="#i-logo" /></svg></span>Curebox</span>
+        <nav class="footer-nav" aria-label="Footer">
+          <a href="/#inbox">The board</a>
+          <a href="/#how">How it works</a>
+          <a href="/trending" aria-current="page">Trending</a>
+          <a href="/feedback">Feedback</a>
+          <a href="/goal">Our goal</a>
+        </nav>
+        <button class="to-top" type="button" id="to-top" aria-label="Back to top">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up" /></svg>
+          Back to top
+        </button>
+      </div>
+    </footer>
+
+    <script type="module" src="/src/trending.js"></script>
+  </body>
+</html>
