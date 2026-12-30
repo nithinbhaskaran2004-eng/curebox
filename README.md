@@ -84,19 +84,19 @@ no separate moderation dashboard or login.
 ## Stack
 
 - Plain HTML, CSS and JavaScript built by Vite (`index.html`, `trending.html`,
-  `stats.html`, `goal.html`, `feedback.html`, `404.html`, `src/`).
+  `stats.html`, `goal.html`, `feedback.html`, `admin.html`, `404.html`, `src/`).
 - A Cloudflare Worker (`worker/index.js`) serves the built site and the JSON API.
 - One Cloudflare D1 database, bound as `DB`, stores `posts`, `ratings`, `me_toos`,
-  `reports`, `feedback` and `rate_limits`. Tables, indexes and small data upgrades
-  run on the first API request.
+  `reports`, `feedback`, `rate_limits`, `admin_sessions` and `admin_activity`.
+  Tables, indexes and small data upgrades run on the first API request.
 
 ### Upgrading from the first version
 
 `initSchema` adds missing columns (`not_good_count`, `fix_for`, `is_hidden`,
-`owner_id`), creates the `me_toos`, `reports`, `feedback` and `rate_limits` tables,
-and changes any old `app` posts to `idea`. Existing good-idea votes stay as good
-votes. Posts created before `owner_id` existed have no owner, so they cannot be
-deleted by visitors.
+`owner_id`), creates the `me_toos`, `reports`, `feedback`, `rate_limits`,
+`admin_sessions` and `admin_activity` tables, and changes any old `app` posts to
+`idea`. Existing good-idea votes stay as good votes. Posts created before
+`owner_id` existed have no owner, so they cannot be deleted by visitors.
 
 ## Run locally
 
@@ -111,12 +111,23 @@ folder plus the API. It uses a local D1 database under `.wrangler/`, so local te
 data never touches the deployed preview database. Restart `npm run dev` after
 changing `.dev.vars` so the Worker picks up the new values.
 
-Local pages: `/` (board), `/trending`, `/stats`, `/goal` and `/feedback`.
+Local pages: `/` (board), `/trending`, `/stats`, `/goal`, `/feedback` and the private
+admin desk at `/admin` (not linked from any public page).
 
 Copy `.dev.vars.example` to `.dev.vars` for local development. It needs
 `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` (Cloudflare's always-pass test keys
 work locally). `SESSION_SECRET` is optional and signs browser-session cookies.
-`.dev.vars` is ignored by Git; never commit real secrets.
+For the admin desk, generate a password hash and paste the printed line into
+`.dev.vars`:
+
+```sh
+npm run admin:hash -- "a long unique admin password"
+```
+
+That sets `ADMIN_PASSWORD_HASH`. `ADMIN_PASSWORD` is a plaintext fallback for quick
+local testing only; prefer the hash. Without either value, `/admin` shows a sign-in
+form but refuses every password with a setup message. `.dev.vars` is ignored by Git;
+never commit real secrets. Restart `npm run dev` after editing it.
 
 For UI-only work with hot reload, use `npm run dev:ui` (Vite) and open the URL it
 prints. Do not rebuild `dist/` while `npm run dev` is running.
@@ -136,9 +147,10 @@ All responses are JSON. Write requests must come from the same site.
 | `POST` | `/api/posts/:id/report` | — | `{ reported: true, hidden: false, reportCount }`. Needs the browser-session cookie. Saves a report for manual review; it never hides the post. If the post is already marked hidden in the database, returns `{ reported: true, hidden: true }`. One report per browser session. |
 | `POST` | `/api/feedback` | `{ category, name, email, message, website, turnstileToken }` | `201 { ok: true }`. `category` is `general` (default), `idea`, `bug` or `praise`. `name` (up to 60 chars) and `email` (valid address, up to 120 chars) are optional. `message` is 10–1000 characters. `website` is the honeypot field and must stay empty. `turnstileToken` comes from the bot check. |
 
-There is no login or moderation API. A `DELETE` to a valid post ID returns `403`,
-unknown API paths return `404`, and there is no endpoint that lists, reads or deletes
-feedback.
+These are the public endpoints. Moderation lives under `/api/admin/*` and requires an
+admin session; see [Admin desk](#admin-desk-admin). A public `DELETE` to a valid post
+ID returns `403`, and unknown API paths return `404`. Public endpoints never list,
+read or delete feedback.
 
 Each post includes `severityPercent` (problems), `goodPercent` (ideas), `fixFor`
 (the linked problem ID for ideas), `meTooCount`, `userMeToo`, `recentVotes`
@@ -158,24 +170,95 @@ marked Me-too and cannot be chosen as a fix target; reporting one simply returns
 
 Rate limits per client IP: 5 new posts per minute, 20 new browser sessions per
 10 minutes, 60 reads per minute (board, stats and Trending), 150 votes or me-toos
-per minute, 20 reports per 10 minutes and 5 feedback notes per 10 minutes. Extra
-requests get status 429 with a `Retry-After` header; the page shows the wait time.
-Counters live in the `rate_limits` table and store only a hash of the IP address.
+per minute, 20 reports per 10 minutes and 5 feedback notes per 10 minutes. Admin
+limits are 8 sign-in attempts per 10 minutes and 300 admin API requests per minute.
+Extra requests get status 429 with a `Retry-After` header; the page shows the wait
+time. Counters live in the `rate_limits` table and store only a hash of the IP address.
+
+## Admin desk (`/admin`)
+
+`/admin` is a separate page in the same theme for keeping the board tidy. It is not
+linked from the public header, navigation or footer, sends `X-Robots-Tag: noindex,
+nofollow`, a `noindex` robots meta tag and `Cache-Control: no-store`, and is served
+with the same Content-Security-Policy as the rest of the site.
+
+Sections:
+
+- **Overview:** totals for entries, problems, ideas, open reports, unread feedback,
+  ratings and Me-toos, plus the most-reported entries, latest unread notes and recent
+  admin actions.
+- **Reports:** entries that visitors flagged, newest reports first. Hide or show an
+  entry, clear its reports without hiding it, open it on the public board, or delete
+  it. Reports never hide an entry on their own.
+- **Posts:** every entry with search (title, description, place or ID), kind, status,
+  source and sort filters, and 20-per-page pagination. Edit the title, description or
+  place, hide/show, clear reports or delete. Hidden entries are left out of the public
+  board, public API and public stats.
+- **Feedback:** the private inbox with search, read/unread, category and sort filters.
+  Open a reply link, mark read/unread or delete.
+- **Activity:** a log of sign-ins, sign-outs and moderation actions (title or excerpt
+  plus target). It is capped by pagination and is only visible to signed-in admins.
+
+Admin API (all same-origin only, no CORS headers; everything except `login`,
+`session` and `logout` returns `401` without a valid session):
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/admin/login` | `{ password }` → `{ authenticated, expiresAt }` and sets the admin cookie. |
+| `GET` | `/api/admin/session` | `{ authenticated, expiresAt }` for the current cookie. |
+| `POST` | `/api/admin/logout` | Deletes the server-side session and clears the cookie. |
+| `GET` | `/api/admin/overview` | Counts, top reported entries, unread feedback and recent activity. |
+| `GET` | `/api/admin/reports?limit=&offset=` | Paginated reported entries. |
+| `GET` | `/api/admin/posts?q=&kind=&status=&source=&sort=&limit=&offset=` | Paginated entries; `limit` 1–100. |
+| `PATCH` | `/api/admin/posts/:id` | Update `title`, `description` and/or `country` with the same validation as new posts. |
+| `DELETE` | `/api/admin/posts/:id` | Delete an entry with its ratings, Me-toos and reports; ideas pointing at it lose `fix_for`. |
+| `POST` | `/api/admin/posts/:id/visibility` | `{ hidden: true \| false }` to hide or show an entry. |
+| `DELETE` | `/api/admin/posts/:id/reports` | Clear reports for an entry without hiding it. |
+| `GET` | `/api/admin/feedback?q=&status=&category=&sort=&limit=&offset=` | Paginated feedback notes. |
+| `PATCH` | `/api/admin/feedback/:id` | `{ isRead: true \| false }`. |
+| `DELETE` | `/api/admin/feedback/:id` | Delete a feedback note permanently. |
+| `GET` | `/api/admin/activity?limit=&offset=` | Paginated admin activity log. |
+
+How sign-in works:
+
+- The password is checked against `ADMIN_PASSWORD_HASH` (`pbkdf2_sha256$iterations$salt$hash`,
+  generated by `npm run admin:hash`). A valid password creates a random 256-bit
+  session token; only its SHA-256 hash is stored in `admin_sessions`.
+- The browser receives the token in the `curebox_admin` cookie: `HttpOnly`,
+  `SameSite=Strict`, `Path=/`, `Max-Age=86400`, and `Secure` on non-local hosts.
+  The session expires after 24 hours; signing out deletes it in D1 and clears the cookie.
+- Sign-in is rate-limited to 8 attempts per 10 minutes per client IP, including
+  attempts with the right password once the limit is hit. Failed sign-ins return a
+  generic message; a host without an admin credential configured answers `503`.
+- Every admin request is checked for same-origin (`Origin` / `Sec-Fetch-Site`),
+  and admin responses are `no-store`. The page updates with `textContent` and
+  `createElement` only, like the rest of the site.
+
+Setup for a deployment: set the Worker secret (never commit it):
+
+```sh
+npm run admin:hash -- "a long unique admin password"
+npx wrangler secret put ADMIN_PASSWORD_HASH
+```
+
+For local work put the printed `ADMIN_PASSWORD_HASH=...` line in `.dev.vars`
+instead and restart `npm run dev`. The admin desk is served on the same host at
+`/admin`; a separate admin subdomain is intentionally not part of this setup.
 
 ## Security
 
-- **XSS:** every entry, label, feedback item, chart value and Trending row is added
-  to the DOM with `textContent` and `createElement`; there is no `innerHTML`. The
-  Content-Security-Policy allows scripts only from this site and Cloudflare Turnstile
-  and forbids inline scripts and styles.
+- **XSS:** every entry, label, feedback item, chart value, Trending row and admin
+  list/detail item is added to the DOM with `textContent` and `createElement`; there
+  is no `innerHTML`. The Content-Security-Policy allows scripts only from this site
+  and Cloudflare Turnstile and forbids inline scripts and styles.
 - **Injection:** every D1 query uses bound parameters (`?`). Table and column names
   in schema upgrades come from a fixed list, never from user input.
 - **Server validation:** the Worker checks field types, lengths, required fields,
   allowed `kind` and feedback category values, `fixFor` targets, email format, rude
   words, duplicates, honeypots and Turnstile. Browser checks are only a convenience.
 - **Rate limits:** new posts, reads (board, stats and Trending), votes, Me-toos,
-  reports and feedback all have per-IP limits stored in D1. IP addresses are hashed
-  before storage.
+  reports, feedback, admin sign-in and admin API requests all have per-IP limits
+  stored in D1. IP addresses are hashed before storage.
 - **Bots:** new posts, new browser sessions and feedback need a Cloudflare Turnstile
   token verified on the server, plus a hidden honeypot field on posts and feedback.
   On a public host a missing `TURNSTILE_SECRET_KEY` refuses writes instead of turning
@@ -187,12 +270,23 @@ Counters live in the `rate_limits` table and store only a hash of the IP address
   cookie cannot report as another browser and reports are idempotent per voter.
 - **Database access:** the public API can add entries, read public entries, vote,
   me-too, report and send feedback. It cannot edit, hide or delete entries, and it
-  cannot read or delete feedback. Reports only flag a post for manual review; they
-  never hide it. No database credentials are sent to the browser.
-- **Secrets:** `TURNSTILE_SECRET_KEY`, `TURNSTILE_SITE_KEY` and the optional
-  `SESSION_SECRET` live in server environment variables (`wrangler secret put` or
-  the Cloudflare dashboard), never in frontend code or Git. `SESSION_SECRET` signs
-  browser-session cookies and falls back to `TURNSTILE_SECRET_KEY` when unset.
+  cannot read or delete feedback. Editing, hiding, deleting, reading feedback and
+  clearing reports are only possible through the session-protected `/api/admin/*`
+  endpoints used by `/admin`. Reports only flag a post for manual review; they never
+  hide it. No database credentials are sent to the browser.
+- **Admin sessions:** `/admin` uses its own password credential and `curebox_admin`
+  cookie, separate from public visitor cookies. Passwords are verified against a
+  PBKDF2-SHA256 hash (`ADMIN_PASSWORD_HASH`), session tokens are random, stored only
+  as SHA-256 hashes in D1, and sent in an `HttpOnly`, `SameSite=Strict` cookie that is
+  `Secure` on public hosts with a fixed 24-hour lifetime. Login is rate-limited, the
+  cookie cannot be read by scripts, and admin mutations also require same-origin
+  requests. Old expired sessions are cleaned up automatically. `/admin` is not linked
+  from public pages, is `noindex, nofollow`, and is served `no-store`.
+- **Secrets:** `TURNSTILE_SECRET_KEY`, `TURNSTILE_SITE_KEY`, the optional
+  `SESSION_SECRET` and the admin credential (`ADMIN_PASSWORD_HASH`, or the local-only
+  `ADMIN_PASSWORD` fallback) live in server environment variables (`wrangler secret
+  put` or the Cloudflare dashboard), never in frontend code or Git. `SESSION_SECRET`
+  signs browser-session cookies and falls back to `TURNSTILE_SECRET_KEY` when unset.
   `.dev.vars` holds local test values and is ignored by Git.
 - **Secrets and error details:** server errors return a generic message; the real
   error is logged with `console.error` in the Worker logs.
@@ -213,8 +307,12 @@ Counters live in the `rate_limits` table and store only a hash of the IP address
 
 ## Reviewing reports and feedback
 
-Reports and feedback live in D1. Review them in the Cloudflare dashboard's D1
-console or with Wrangler, for example:
+The everyday way to review reports, moderate entries and handle private feedback is
+the admin desk at `/admin` (see [Admin desk](#admin-desk-admin)). The activity tab
+shows who did what and when, and clearing reports leaves the entry in place.
+
+Reports and feedback still live in D1, so the Cloudflare dashboard's D1 console or
+Wrangler can be used as a fallback, for example:
 
 ```sh
 npx wrangler d1 execute common-inbox-preview --remote --command "SELECT p.id, p.kind, p.title, COUNT(r.id) AS reports FROM reports r JOIN posts p ON p.id = r.post_id GROUP BY p.id ORDER BY reports DESC"

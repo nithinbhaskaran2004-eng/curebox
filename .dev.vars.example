@@ -5,3 +5,9 @@ TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 # Optional: separate key for signing anonymous browser-session cookies.
 # Defaults to TURNSTILE_SECRET_KEY when left unset.
 # SESSION_SECRET=replace-with-a-long-random-string
+# Admin sign-in for /admin. Generate a hash with:
+#   npm run admin:hash -- "a long unique admin password"
+# Paste the printed line here. Never commit real values.
+# ADMIN_PASSWORD_HASH=pbkdf2_sha256$100000$replace-with-salt$replace-with-hash
+# For a quick local setup only, ADMIN_PASSWORD works as a plaintext fallback.
+# ADMIN_PASSWORD=replace-with-a-long-random-password

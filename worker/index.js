@@ -9,6 +9,10 @@ const VOTER_RE = /^[A-Za-z0-9-]{16,64}$/
 const ID_RE = /^[A-Za-z0-9-]{1,64}$/
 const VOTER_COOKIE = 'curebox_voter'
 const VOTER_COOKIE_MAX_AGE = 31_536_000
+const ADMIN_COOKIE = 'curebox_admin'
+const ADMIN_SESSION_TTL_MS = 24 * 60 * 60_000
+const ADMIN_PAGE_SIZE = 20
+const ADMIN_MAX_PAGE_SIZE = 100
 const LOCAL_SESSION_SECRET = 'curebox-local-development-secret'
 const MAX_BODY_CHARS = 10_000
 const MAX_BODY_BYTES = MAX_BODY_CHARS * 4
@@ -25,6 +29,8 @@ const RATE_LIMITS = {
   vote: { limit: 150, windowMs: 60_000 },
   report: { limit: 20, windowMs: 10 * 60_000 },
   feedback: { limit: 5, windowMs: 10 * 60_000 },
+  adminLogin: { limit: 8, windowMs: 10 * 60_000 },
+  admin: { limit: 300, windowMs: 60_000 },
 }
 const RATE_LIMIT_CLEANUP_CHANCE = 0.02
 const SECURITY_HEADERS = {
@@ -173,10 +179,30 @@ async function initSchema(db) {
         count INTEGER NOT NULL
       )
     `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS admin_sessions (
+        token_hash TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL
+      )
+    `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS admin_activity (
+        id TEXT PRIMARY KEY,
+        action TEXT NOT NULL,
+        target_type TEXT NOT NULL DEFAULT '',
+        target_id TEXT NOT NULL DEFAULT '',
+        detail TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      )
+    `),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_ratings_post ON ratings(post_id)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_ratings_recent ON ratings(post_id, updated_at)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at DESC)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_admin_sessions_expires ON admin_sessions(expires_at)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_admin_activity_created ON admin_activity(created_at DESC)'),
     ...SAMPLE_POSTS.map((post) =>
       db
         .prepare(`
@@ -619,6 +645,700 @@ async function issueVoterCookie(request, env, voterId) {
   ]
   if (secure) parts.push('Secure')
   return parts.join('; ')
+}
+
+// ---------- Admin auth and helpers ----------
+
+const ADMIN_TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/
+const ADMIN_POST_EXTRA = `
+  (SELECT COUNT(*) FROM reports r WHERE r.post_id = p.id) AS report_count,
+  (SELECT MAX(r.created_at) FROM reports r WHERE r.post_id = p.id) AS last_reported_at,
+  (SELECT MIN(r.created_at) FROM reports r WHERE r.post_id = p.id) AS first_reported_at
+`
+const ADMIN_POST_SORTS = {
+  new: 'p.created_at DESC, p.id DESC',
+  old: 'p.created_at ASC, p.id ASC',
+  reports: 'report_count DESC, p.created_at DESC',
+  votes: "(CASE WHEN p.kind = 'problem' THEN p.severity_count ELSE (p.good_count + p.not_good_count) END) DESC, p.created_at DESC",
+}
+
+function randomToken(bytes = 32) {
+  return bytesToBase64Url(crypto.getRandomValues(new Uint8Array(bytes)))
+}
+
+async function sha256Base64Url(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+  return bytesToBase64Url(digest)
+}
+
+function timingSafeEqualBytes(a, b) {
+  if (!a || !b || a.length !== b.length) return false
+  let diff = 0
+  for (let index = 0; index < a.length; index += 1) diff |= a[index] ^ b[index]
+  return diff === 0
+}
+
+function parseAdminPasswordHash(raw) {
+  const parts = String(raw).split('$')
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2_sha256') return null
+  if (!/^\d{4,9}$/.test(parts[1])) return null
+  const iterations = Number(parts[1])
+  if (!Number.isInteger(iterations) || iterations < 10_000 || iterations > 2_000_000) return null
+  if (!/^[A-Za-z0-9_-]{12,128}$/.test(parts[2]) || !/^[A-Za-z0-9_-]{16,128}$/.test(parts[3])) return null
+  try {
+    const salt = base64UrlToBytes(parts[2])
+    const hash = base64UrlToBytes(parts[3])
+    if (salt.length < 12 || hash.length < 16 || hash.length > 64) return null
+    return { iterations, salt, hash }
+  } catch {
+    return null
+  }
+}
+
+// Accepts either ADMIN_PASSWORD_HASH (preferred) or ADMIN_PASSWORD.
+// Returns { configured: false } when no admin credential is set on this host.
+async function verifyAdminPassword(env, password) {
+  const hashValue = typeof env.ADMIN_PASSWORD_HASH === 'string' ? env.ADMIN_PASSWORD_HASH.trim() : ''
+  const plainValue = typeof env.ADMIN_PASSWORD === 'string' ? env.ADMIN_PASSWORD : ''
+  if (hashValue) {
+    const parsed = parseAdminPasswordHash(hashValue)
+    if (!parsed) {
+      console.error('Curebox admin: ADMIN_PASSWORD_HASH is not a valid pbkdf2_sha256 hash.')
+      return { configured: false, ok: false }
+    }
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(password),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    )
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: parsed.salt, iterations: parsed.iterations, hash: 'SHA-256' },
+      key,
+      parsed.hash.length * 8
+    )
+    return { configured: true, ok: timingSafeEqualBytes(new Uint8Array(bits), parsed.hash) }
+  }
+  if (plainValue) {
+    const encoder = new TextEncoder()
+    const [given, expected] = await Promise.all([
+      crypto.subtle.digest('SHA-256', encoder.encode(password)),
+      crypto.subtle.digest('SHA-256', encoder.encode(plainValue)),
+    ])
+    return {
+      configured: true,
+      ok: timingSafeEqualBytes(new Uint8Array(given), new Uint8Array(expected)),
+    }
+  }
+  return { configured: false, ok: false }
+}
+
+function adminCookieHeader(request, token, maxAgeSeconds) {
+  const url = new URL(request.url)
+  const secure = url.protocol === 'https:' || !isLocalHost(url.hostname)
+  const parts = [
+    `${ADMIN_COOKIE}=${token}`,
+    'Path=/',
+    `Max-Age=${maxAgeSeconds}`,
+    'HttpOnly',
+    'SameSite=Strict',
+  ]
+  if (secure) parts.push('Secure')
+  return parts.join('; ')
+}
+
+async function adminSessionFromRequest(request, db) {
+  const raw = readCookie(request, ADMIN_COOKIE)
+  if (!ADMIN_TOKEN_RE.test(raw)) return null
+  const tokenHash = await sha256Base64Url(`curebox-admin-session:${raw}`)
+  const now = new Date().toISOString()
+  const row = await db
+    .prepare(
+      `SELECT token_hash, created_at, expires_at, last_seen_at
+       FROM admin_sessions
+       WHERE token_hash = ? AND expires_at > ?`
+    )
+    .bind(tokenHash, now)
+    .first()
+  if (!row) return null
+  const lastSeen = Date.parse(row.last_seen_at || '')
+  if (!Number.isFinite(lastSeen) || Date.now() - lastSeen > 5 * 60_000) {
+    await db
+      .prepare('UPDATE admin_sessions SET last_seen_at = ? WHERE token_hash = ?')
+      .bind(now, tokenHash)
+      .run()
+  }
+  if (Math.random() < 0.05) {
+    await db.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?').bind(now).run()
+  }
+  return { tokenHash, createdAt: row.created_at, expiresAt: row.expires_at }
+}
+
+async function createAdminSession(db) {
+  const token = randomToken(32)
+  const tokenHash = await sha256Base64Url(`curebox-admin-session:${token}`)
+  const now = Date.now()
+  const createdAt = new Date(now).toISOString()
+  const expiresAt = new Date(now + ADMIN_SESSION_TTL_MS).toISOString()
+  await db.prepare('DELETE FROM admin_sessions WHERE expires_at <= ?').bind(createdAt).run()
+  await db
+    .prepare(
+      'INSERT INTO admin_sessions (token_hash, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?)'
+    )
+    .bind(tokenHash, createdAt, expiresAt, createdAt)
+    .run()
+  return { token, expiresAt }
+}
+
+async function logAdminActivity(db, action, targetType = '', targetId = '', detail = '') {
+  try {
+    await db
+      .prepare(
+        `INSERT INTO admin_activity (id, action, target_type, target_id, detail, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .bind(
+        crypto.randomUUID(),
+        action,
+        targetType,
+        targetId,
+        String(detail || '').slice(0, 300),
+        new Date().toISOString()
+      )
+      .run()
+  } catch (error) {
+    console.error('Curebox admin activity log failed:', error && error.message ? error.message : error)
+  }
+}
+
+function adminPostRow(row) {
+  const isProblem = row.kind === 'problem'
+  const severityCount = Number(row.severity_count) || 0
+  const goodCount = Number(row.good_count) || 0
+  const notGoodCount = Number(row.not_good_count) || 0
+  const ideaTotal = goodCount + notGoodCount
+  const voteCount = isProblem ? severityCount : ideaTotal
+  let scorePercent = null
+  if (isProblem && severityCount > 0) {
+    scorePercent = Math.round(((Number(row.severity_sum) || 0) / (severityCount * 5)) * 100)
+  } else if (!isProblem && ideaTotal > 0) {
+    scorePercent = Math.round((goodCount / ideaTotal) * 100)
+  }
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    description: row.description,
+    country: row.country || '',
+    fixFor: row.fix_for || '',
+    isSample: Boolean(row.is_sample),
+    isHidden: Boolean(row.is_hidden),
+    createdAt: row.created_at,
+    voteCount,
+    scorePercent,
+    reportCount: Number(row.report_count) || 0,
+    lastReportedAt: row.last_reported_at || null,
+    firstReportedAt: row.first_reported_at || null,
+  }
+}
+
+function adminFeedbackRow(row) {
+  return {
+    id: row.id,
+    name: row.name || '',
+    email: row.email || '',
+    category: row.category || 'general',
+    message: row.message || '',
+    isRead: Boolean(row.is_read),
+    createdAt: row.created_at,
+  }
+}
+
+function adminActivityRow(row) {
+  return {
+    id: row.id,
+    action: row.action,
+    targetType: row.target_type || '',
+    targetId: row.target_id || '',
+    detail: row.detail || '',
+    createdAt: row.created_at,
+  }
+}
+
+function parseAdminPaging(url, defaultLimit = ADMIN_PAGE_SIZE) {
+  let limit = Math.floor(Number(url.searchParams.get('limit') ?? defaultLimit))
+  if (!Number.isFinite(limit)) limit = defaultLimit
+  limit = Math.min(ADMIN_MAX_PAGE_SIZE, Math.max(1, limit))
+  let offset = Math.floor(Number(url.searchParams.get('offset') ?? 0))
+  if (!Number.isFinite(offset) || offset < 0) offset = 0
+  return { limit, offset: Math.min(offset, 100_000) }
+}
+
+async function fetchAdminPost(db, id) {
+  const row = await db
+    .prepare(`SELECT p.*, ${ADMIN_POST_EXTRA} FROM posts p WHERE p.id = ?`)
+    .bind(id)
+    .first()
+  return row ? adminPostRow(row) : null
+}
+
+async function adminLogin(request, db, env) {
+  const limit = await checkRateLimit(request, db, 'adminLogin')
+  if (!limit.allowed) return tooManyRequests(limit.retryAfter)
+  const parsed = await readJson(request, 2_000)
+  if (parsed.error) return json({ error: parsed.error }, parsed.status)
+  const { body } = parsed
+  if (
+    typeof body.password !== 'string' ||
+    body.password.length < 1 ||
+    body.password.length > 200
+  ) {
+    return json({ error: 'Enter your admin password and try again.' }, 400)
+  }
+  const verified = await verifyAdminPassword(env, body.password)
+  if (!verified.configured) {
+    return json({ error: 'Admin sign-in is not set up on this site yet.' }, 503)
+  }
+  if (!verified.ok) {
+    return json({ error: 'That password is not right. Try again.' }, 401)
+  }
+  const session = await createAdminSession(db)
+  await logAdminActivity(db, 'login', 'admin', '', 'Signed in')
+  return json(
+    { authenticated: true, expiresAt: session.expiresAt },
+    200,
+    { 'Set-Cookie': adminCookieHeader(request, session.token, Math.floor(ADMIN_SESSION_TTL_MS / 1000)) }
+  )
+}
+
+async function adminLogout(request, db) {
+  const limit = await checkRateLimit(request, db, 'admin')
+  if (!limit.allowed) return tooManyRequests(limit.retryAfter)
+  const session = await adminSessionFromRequest(request, db)
+  if (session) {
+    await logAdminActivity(db, 'logout', 'admin', '', 'Signed out')
+    await db.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').bind(session.tokenHash).run()
+  }
+  return json({ ok: true }, 200, { 'Set-Cookie': adminCookieHeader(request, '', 0) })
+}
+
+async function adminSessionInfo(request, db) {
+  const limit = await checkRateLimit(request, db, 'admin')
+  if (!limit.allowed) return tooManyRequests(limit.retryAfter)
+  const session = await adminSessionFromRequest(request, db)
+  return json({
+    authenticated: Boolean(session),
+    expiresAt: session ? session.expiresAt : null,
+  })
+}
+
+async function adminOverview(db) {
+  const postCounts = await db
+    .prepare(
+      `SELECT
+         COUNT(*) AS posts,
+         COALESCE(SUM(CASE WHEN kind = 'problem' THEN 1 ELSE 0 END), 0) AS problems,
+         COALESCE(SUM(CASE WHEN kind = 'idea' THEN 1 ELSE 0 END), 0) AS ideas,
+         COALESCE(SUM(CASE WHEN is_hidden = 0 THEN 1 ELSE 0 END), 0) AS visible_posts,
+         COALESCE(SUM(CASE WHEN is_hidden = 1 THEN 1 ELSE 0 END), 0) AS hidden_posts,
+         COALESCE(SUM(CASE WHEN is_sample = 1 THEN 1 ELSE 0 END), 0) AS sample_posts
+       FROM posts`
+    )
+    .first()
+  const reportCounts = await db
+    .prepare('SELECT COUNT(*) AS total, COUNT(DISTINCT post_id) AS posts FROM reports')
+    .first()
+  const feedbackCounts = await db
+    .prepare(
+      `SELECT COUNT(*) AS total,
+              COALESCE(SUM(CASE WHEN is_read = 0 THEN 1 ELSE 0 END), 0) AS unread
+       FROM feedback`
+    )
+    .first()
+  const feedbackCategories = await db
+    .prepare('SELECT category, COUNT(*) AS count FROM feedback GROUP BY category')
+    .all()
+  const engagement = await db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM ratings) AS ratings,
+         (SELECT COUNT(*) FROM me_toos) AS me_toos,
+         (SELECT COUNT(*) FROM ratings WHERE updated_at >= ?) AS recent_votes`
+    )
+    .bind(recentCutoff())
+    .first()
+  const topReported = await db
+    .prepare(
+      `SELECT p.*, ${ADMIN_POST_EXTRA}
+       FROM posts p
+       WHERE EXISTS (SELECT 1 FROM reports r WHERE r.post_id = p.id)
+       ORDER BY report_count DESC, last_reported_at DESC
+       LIMIT 5`
+    )
+    .all()
+  const unreadFeedback = await db
+    .prepare(
+      `SELECT id, name, email, category, message, is_read, created_at
+       FROM feedback
+       WHERE is_read = 0
+       ORDER BY created_at DESC, id DESC
+       LIMIT 5`
+    )
+    .all()
+  const recentActivity = await db
+    .prepare(
+      `SELECT id, action, target_type, target_id, detail, created_at
+       FROM admin_activity
+       ORDER BY created_at DESC, id DESC
+       LIMIT 8`
+    )
+    .all()
+
+  const byCategory = { general: 0, idea: 0, bug: 0, praise: 0 }
+  for (const row of feedbackCategories.results || []) {
+    if (Object.prototype.hasOwnProperty.call(byCategory, row.category)) {
+      byCategory[row.category] = Number(row.count) || 0
+    }
+  }
+  const posts = Number(postCounts.posts) || 0
+  const samplePosts = Number(postCounts.sample_posts) || 0
+  return json({
+    counts: {
+      posts,
+      problems: Number(postCounts.problems) || 0,
+      ideas: Number(postCounts.ideas) || 0,
+      visiblePosts: Number(postCounts.visible_posts) || 0,
+      hiddenPosts: Number(postCounts.hidden_posts) || 0,
+      samplePosts,
+      customPosts: Math.max(0, posts - samplePosts),
+      reports: Number(reportCounts.total) || 0,
+      reportedPosts: Number(reportCounts.posts) || 0,
+      feedback: Number(feedbackCounts.total) || 0,
+      unreadFeedback: Number(feedbackCounts.unread) || 0,
+      ratings: Number(engagement.ratings) || 0,
+      meToos: Number(engagement.me_toos) || 0,
+      recentVotes: Number(engagement.recent_votes) || 0,
+      feedbackByCategory: byCategory,
+    },
+    topReported: (topReported.results || []).map(adminPostRow),
+    unreadFeedback: (unreadFeedback.results || []).map(adminFeedbackRow),
+    recentActivity: (recentActivity.results || []).map(adminActivityRow),
+  })
+}
+
+async function adminListReports(request, db, url) {
+  const { limit, offset } = parseAdminPaging(url, 20)
+  const countRow = await db.prepare('SELECT COUNT(DISTINCT post_id) AS total FROM reports').first()
+  const { results } = await db
+    .prepare(
+      `SELECT p.*, COUNT(r.voter_id) AS report_count,
+              MAX(r.created_at) AS last_reported_at,
+              MIN(r.created_at) AS first_reported_at
+       FROM posts p
+       JOIN reports r ON r.post_id = p.id
+       GROUP BY p.id
+       ORDER BY report_count DESC, last_reported_at DESC
+       LIMIT ? OFFSET ?`
+    )
+    .bind(limit, offset)
+    .all()
+  const total = Number(countRow && countRow.total) || 0
+  const items = (results || []).map(adminPostRow)
+  return json({
+    items,
+    pagination: { limit, offset, total, hasMore: offset + items.length < total },
+  })
+}
+
+async function adminListPosts(request, db, url) {
+  const { limit, offset } = parseAdminPaging(url, ADMIN_PAGE_SIZE)
+  const kind = (url.searchParams.get('kind') || '').trim().toLowerCase()
+  const status = (url.searchParams.get('status') || '').trim().toLowerCase()
+  const source = (url.searchParams.get('source') || '').trim().toLowerCase()
+  const sort = (url.searchParams.get('sort') || 'new').trim().toLowerCase()
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 200).toLowerCase()
+
+  const conditions = []
+  const binds = []
+  if (KINDS.has(kind)) {
+    conditions.push('p.kind = ?')
+    binds.push(kind)
+  }
+  if (status === 'visible') conditions.push('p.is_hidden = 0')
+  else if (status === 'hidden') conditions.push('p.is_hidden = 1')
+  if (source === 'sample') conditions.push('p.is_sample = 1')
+  else if (source === 'custom') conditions.push('p.is_sample = 0')
+  if (q) {
+    conditions.push(
+      `(instr(lower(p.title), ?) > 0 OR instr(lower(p.description), ?) > 0 OR instr(lower(p.country), ?) > 0 OR lower(p.id) = ?)`
+    )
+    binds.push(q, q, q, q)
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+  const countRow = await db.prepare(`SELECT COUNT(*) AS total FROM posts p ${where}`).bind(...binds).first()
+  const total = Number(countRow && countRow.total) || 0
+  const order = ADMIN_POST_SORTS[sort] || ADMIN_POST_SORTS.new
+  const { results } = await db
+    .prepare(
+      `SELECT p.*, ${ADMIN_POST_EXTRA}
+       FROM posts p
+       ${where}
+       ORDER BY ${order}
+       LIMIT ? OFFSET ?`
+    )
+    .bind(...binds, limit, offset)
+    .all()
+  const items = (results || []).map(adminPostRow)
+  return json({
+    items,
+    pagination: { limit, offset, total, hasMore: offset + items.length < total },
+  })
+}
+
+async function adminUpdatePost(request, db, postId) {
+  const parsed = await readJson(request)
+  if (parsed.error) return json({ error: parsed.error }, parsed.status)
+  const existing = await db.prepare('SELECT id, title, description, country FROM posts WHERE id = ?').bind(postId).first()
+  if (!existing) return json({ error: 'That entry no longer exists.' }, 404)
+  const { body } = parsed
+  const hasTitle = body.title !== undefined
+  const hasDescription = body.description !== undefined
+  const hasCountry = body.country !== undefined
+  if (!hasTitle && !hasDescription && !hasCountry) {
+    return json({ error: 'Nothing to update.' }, 400)
+  }
+  if (
+    (hasTitle && !isString(body.title)) ||
+    (hasDescription && !isString(body.description)) ||
+    (hasCountry && !isString(body.country))
+  ) {
+    return json({ error: 'Check the post fields and try again.' }, 400)
+  }
+  const title = hasTitle ? cleanLine(body.title) : existing.title
+  const description = hasDescription ? cleanParagraph(body.description) : existing.description
+  const country = hasCountry ? cleanLine(body.country) : existing.country
+  if (charLength(title) < 5 || charLength(title) > 100) {
+    return json({ error: 'Add a title with 5 to 100 characters.' }, 400)
+  }
+  if (charLength(description) < 15 || charLength(description) > 800) {
+    return json({ error: 'Add a description with 15 to 800 characters.' }, 400)
+  }
+  if (charLength(country) > 60) {
+    return json({ error: 'Keep the place name under 60 characters.' }, 400)
+  }
+  await db
+    .prepare('UPDATE posts SET title = ?, description = ?, country = ? WHERE id = ?')
+    .bind(title, description, country, postId)
+    .run()
+  await logAdminActivity(db, 'post_update', 'post', postId, title)
+  return json({ post: await fetchAdminPost(db, postId) })
+}
+
+async function adminSetPostVisibility(request, db, postId) {
+  const parsed = await readJson(request, 2_000)
+  if (parsed.error) return json({ error: parsed.error }, parsed.status)
+  if (typeof parsed.body.hidden !== 'boolean') {
+    return json({ error: 'Send true to hide a post or false to show it.' }, 400)
+  }
+  const existing = await db.prepare('SELECT id, title, is_hidden FROM posts WHERE id = ?').bind(postId).first()
+  if (!existing) return json({ error: 'That entry no longer exists.' }, 404)
+  const hidden = parsed.body.hidden
+  await db.prepare('UPDATE posts SET is_hidden = ? WHERE id = ?').bind(hidden ? 1 : 0, postId).run()
+  await logAdminActivity(db, hidden ? 'post_hide' : 'post_unhide', 'post', postId, existing.title)
+  return json({ post: await fetchAdminPost(db, postId) })
+}
+
+async function adminDeletePost(request, db, postId) {
+  const existing = await db.prepare('SELECT id, title FROM posts WHERE id = ?').bind(postId).first()
+  if (!existing) return json({ error: 'That entry no longer exists.' }, 404)
+  await db.batch([
+    db.prepare("UPDATE posts SET fix_for = '' WHERE fix_for = ?").bind(postId),
+    db.prepare('DELETE FROM ratings WHERE post_id = ?').bind(postId),
+    db.prepare('DELETE FROM me_toos WHERE post_id = ?').bind(postId),
+    db.prepare('DELETE FROM reports WHERE post_id = ?').bind(postId),
+    db.prepare('DELETE FROM posts WHERE id = ?').bind(postId),
+  ])
+  await logAdminActivity(db, 'post_delete', 'post', postId, existing.title)
+  return json({ ok: true })
+}
+
+async function adminClearReports(request, db, postId) {
+  const existing = await db.prepare('SELECT id, title FROM posts WHERE id = ?').bind(postId).first()
+  if (!existing) return json({ error: 'That entry no longer exists.' }, 404)
+  const result = await db.prepare('DELETE FROM reports WHERE post_id = ?').bind(postId).run()
+  const cleared = Number(result && result.meta && result.meta.changes) || 0
+  await logAdminActivity(db, 'reports_clear', 'post', postId, `${cleared} report${cleared === 1 ? '' : 's'} cleared: ${existing.title}`)
+  return json({ ok: true, cleared })
+}
+
+async function adminListFeedback(request, db, url) {
+  const { limit, offset } = parseAdminPaging(url, ADMIN_PAGE_SIZE)
+  const status = (url.searchParams.get('status') || '').trim().toLowerCase()
+  const category = (url.searchParams.get('category') || '').trim().toLowerCase()
+  const sort = (url.searchParams.get('sort') || 'new').trim().toLowerCase()
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 200).toLowerCase()
+  const conditions = []
+  const binds = []
+  if (status === 'unread') conditions.push('is_read = 0')
+  else if (status === 'read') conditions.push('is_read = 1')
+  if (FEEDBACK_CATEGORIES.has(category)) {
+    conditions.push('category = ?')
+    binds.push(category)
+  }
+  if (q) {
+    conditions.push(
+      `(instr(lower(name), ?) > 0 OR instr(lower(email), ?) > 0 OR instr(lower(message), ?) > 0)`
+    )
+    binds.push(q, q, q)
+  }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+  const countRow = await db.prepare(`SELECT COUNT(*) AS total FROM feedback ${where}`).bind(...binds).first()
+  const total = Number(countRow && countRow.total) || 0
+  const order = sort === 'old' ? 'created_at ASC, id ASC' : 'created_at DESC, id DESC'
+  const { results } = await db
+    .prepare(
+      `SELECT id, name, email, category, message, is_read, created_at
+       FROM feedback
+       ${where}
+       ORDER BY ${order}
+       LIMIT ? OFFSET ?`
+    )
+    .bind(...binds, limit, offset)
+    .all()
+  const items = (results || []).map(adminFeedbackRow)
+  return json({
+    items,
+    pagination: { limit, offset, total, hasMore: offset + items.length < total },
+  })
+}
+
+async function adminUpdateFeedback(request, db, feedbackId) {
+  const parsed = await readJson(request, 2_000)
+  if (parsed.error) return json({ error: parsed.error }, parsed.status)
+  if (typeof parsed.body.isRead !== 'boolean') {
+    return json({ error: 'Send true to mark read or false to mark unread.' }, 400)
+  }
+  const existing = await db
+    .prepare('SELECT id, category, message, is_read FROM feedback WHERE id = ?')
+    .bind(feedbackId)
+    .first()
+  if (!existing) return json({ error: 'That feedback note no longer exists.' }, 404)
+  const isRead = parsed.body.isRead
+  await db.prepare('UPDATE feedback SET is_read = ? WHERE id = ?').bind(isRead ? 1 : 0, feedbackId).run()
+  const detail = `${existing.category}: ${String(existing.message || '').slice(0, 80)}`
+  await logAdminActivity(db, isRead ? 'feedback_read' : 'feedback_unread', 'feedback', feedbackId, detail)
+  const row = await db
+    .prepare('SELECT id, name, email, category, message, is_read, created_at FROM feedback WHERE id = ?')
+    .bind(feedbackId)
+    .first()
+  return json({ item: adminFeedbackRow(row) })
+}
+
+async function adminDeleteFeedback(request, db, feedbackId) {
+  const existing = await db
+    .prepare('SELECT id, category, message FROM feedback WHERE id = ?')
+    .bind(feedbackId)
+    .first()
+  if (!existing) return json({ error: 'That feedback note no longer exists.' }, 404)
+  await db.prepare('DELETE FROM feedback WHERE id = ?').bind(feedbackId).run()
+  await logAdminActivity(
+    db,
+    'feedback_delete',
+    'feedback',
+    feedbackId,
+    `${existing.category}: ${String(existing.message || '').slice(0, 80)}`
+  )
+  return json({ ok: true })
+}
+
+async function adminListActivity(request, db, url) {
+  const { limit, offset } = parseAdminPaging(url, 30)
+  const countRow = await db.prepare('SELECT COUNT(*) AS total FROM admin_activity').first()
+  const total = Number(countRow && countRow.total) || 0
+  const { results } = await db
+    .prepare(
+      `SELECT id, action, target_type, target_id, detail, created_at
+       FROM admin_activity
+       ORDER BY created_at DESC, id DESC
+       LIMIT ? OFFSET ?`
+    )
+    .bind(limit, offset)
+    .all()
+  const items = (results || []).map(adminActivityRow)
+  return json({
+    items,
+    pagination: { limit, offset, total, hasMore: offset + items.length < total },
+  })
+}
+
+async function handleAdminApi(request, db, env, url) {
+  if (url.pathname === '/api/admin/login') {
+    if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' })
+    return await adminLogin(request, db, env)
+  }
+  if (url.pathname === '/api/admin/logout') {
+    if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' })
+    return await adminLogout(request, db)
+  }
+  if (url.pathname === '/api/admin/session') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET' })
+    return await adminSessionInfo(request, db)
+  }
+
+  const limit = await checkRateLimit(request, db, 'admin')
+  if (!limit.allowed) return tooManyRequests(limit.retryAfter)
+  const session = await adminSessionFromRequest(request, db)
+  if (!session) return json({ error: 'Sign in to continue.' }, 401)
+
+  if (url.pathname === '/api/admin/overview') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET' })
+    return await adminOverview(db)
+  }
+  if (url.pathname === '/api/admin/reports') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET' })
+    return await adminListReports(request, db, url)
+  }
+  if (url.pathname === '/api/admin/posts') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET' })
+    return await adminListPosts(request, db, url)
+  }
+  if (url.pathname === '/api/admin/feedback') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET' })
+    return await adminListFeedback(request, db, url)
+  }
+  if (url.pathname === '/api/admin/activity') {
+    if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405, { Allow: 'GET' })
+    return await adminListActivity(request, db, url)
+  }
+
+  const visibilityMatch = url.pathname.match(/^\/api\/admin\/posts\/([^/]+)\/visibility$/)
+  if (visibilityMatch) {
+    if (!ID_RE.test(visibilityMatch[1])) return json({ error: 'Not found.' }, 404)
+    if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, { Allow: 'POST' })
+    return await adminSetPostVisibility(request, db, visibilityMatch[1])
+  }
+  const reportsMatch = url.pathname.match(/^\/api\/admin\/posts\/([^/]+)\/reports$/)
+  if (reportsMatch) {
+    if (!ID_RE.test(reportsMatch[1])) return json({ error: 'Not found.' }, 404)
+    if (request.method !== 'DELETE') return json({ error: 'Method not allowed.' }, 405, { Allow: 'DELETE' })
+    return await adminClearReports(request, db, reportsMatch[1])
+  }
+  const postMatch = url.pathname.match(/^\/api\/admin\/posts\/([^/]+)$/)
+  if (postMatch) {
+    if (!ID_RE.test(postMatch[1])) return json({ error: 'Not found.' }, 404)
+    if (request.method === 'PATCH') return await adminUpdatePost(request, db, postMatch[1])
+    if (request.method === 'DELETE') return await adminDeletePost(request, db, postMatch[1])
+    return json({ error: 'Method not allowed.' }, 405, { Allow: 'PATCH, DELETE' })
+  }
+  const feedbackMatch = url.pathname.match(/^\/api\/admin\/feedback\/([^/]+)$/)
+  if (feedbackMatch) {
+    if (!ID_RE.test(feedbackMatch[1])) return json({ error: 'Not found.' }, 404)
+    if (request.method === 'PATCH') return await adminUpdateFeedback(request, db, feedbackMatch[1])
+    if (request.method === 'DELETE') return await adminDeleteFeedback(request, db, feedbackMatch[1])
+    return json({ error: 'Method not allowed.' }, 405, { Allow: 'PATCH, DELETE' })
+  }
+  return json({ error: 'Not found.' }, 404)
 }
 
 // The first three placeholders are the trending cutoff and the browser ID
@@ -1090,6 +1810,30 @@ async function serveAsset(request, env) {
   })
 }
 
+async function serveAdminPage(request, env) {
+  if (!env.ASSETS) {
+    return new Response('Not found', { status: 404, headers: ASSET_SECURITY_HEADERS })
+  }
+  const assetUrl = new URL(request.url)
+  assetUrl.pathname = '/admin.html'
+  const assetRequest = new Request(assetUrl.toString(), {
+    method: request.method === 'HEAD' ? 'HEAD' : 'GET',
+    headers: request.headers,
+  })
+  const response = await env.ASSETS.fetch(assetRequest)
+  const headers = new Headers(response.headers)
+  for (const [name, value] of Object.entries(ASSET_SECURITY_HEADERS)) {
+    if (!headers.has(name)) headers.set(name, value)
+  }
+  headers.set('cache-control', 'no-store')
+  headers.set('x-robots-tag', 'noindex, nofollow')
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
+}
+
 // ---------- Entry point ----------
 
 export default {
@@ -1105,6 +1849,19 @@ export default {
           'strict-transport-security': 'max-age=31536000; includeSubDomains',
         },
       })
+    }
+
+    if (url.pathname === '/admin') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return new Response('Method not allowed', {
+          status: 405,
+          headers: { Allow: 'GET, HEAD', ...ASSET_SECURITY_HEADERS },
+        })
+      }
+      return await serveAdminPage(request, env)
+    }
+    if (url.pathname === '/admin/' || url.pathname === '/admin.html') {
+      return Response.redirect(new URL(`/admin${url.search}`, url).toString(), 301)
     }
 
     if (!url.pathname.startsWith('/api/')) {
@@ -1130,6 +1887,10 @@ export default {
 
     try {
       await ensureSchema(env.DB)
+
+      if (url.pathname.startsWith('/api/admin/')) {
+        return await handleAdminApi(request, env.DB, env, url)
+      }
 
       if (url.pathname === '/api/feedback') {
         if (request.method !== 'POST') {

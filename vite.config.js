@@ -10,6 +10,7 @@ export default defineConfig({
         goal: fileURLToPath(new URL('./goal.html', import.meta.url)),
         feedback: fileURLToPath(new URL('./feedback.html', import.meta.url)),
         trending: fileURLToPath(new URL('./trending.html', import.meta.url)),
+        admin: fileURLToPath(new URL('./admin.html', import.meta.url)),
         404: fileURLToPath(new URL('./404.html', import.meta.url)),
       },
     },
