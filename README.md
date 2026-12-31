@@ -18,7 +18,9 @@ no separate moderation dashboard or login.
   (`/goal`) and Feedback (`/feedback`). Every page shares a header and footer. The
   header navigation lists the board, how it works, Trending, Feedback and Our goal;
   Stats, the theme toggle and the primary button sit on the right. The footer links
-  to the same five sections. A mobile navigation strip repeats those links.
+  to the same five sections. On screens up to 620px the footer links are hidden and
+  the footer keeps only the brand and the Back to top button; a mobile navigation
+  strip under the header carries those section links instead.
 - **Trending page:** shows the top 10 ideas and top 10 problems from votes cast in
   the last 7 days. Entries with no recent votes are left out. Ties go to the higher
   rating score, then total votes, then the newest entry. Every entry opens its card

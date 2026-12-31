@@ -281,10 +281,19 @@ html[data-theme='dark'] .brand-mark { box-shadow: 0 2px 0 #071a2e, 0 8px 18px -8
 .icon-btn svg { width: 18px; height: 18px; }
 /* Extra mobile-only shortcut to the stats page; sits after .icon-btn so it stays hidden on desktop. */
 .stats-shortcut {
-  display: none; text-decoration: none;
+  display: none; position: relative; text-decoration: none;
   background: linear-gradient(135deg, var(--pistachio-2), var(--pistachio));
   border-color: var(--pistachio-line); color: var(--pistachio-ink);
   box-shadow: 0 2px 0 rgba(64, 78, 18, 0.32), 0 8px 14px -8px rgba(8, 28, 20, 0.6);
+}
+/* Same breathing glow as the desktop Stats pill, sized for the square icon button. */
+.stats-shortcut::before {
+  content: ''; position: absolute; inset: -3px; border-radius: inherit; z-index: -1; pointer-events: none;
+  animation: stats-glow 2.8s ease-out infinite;
+}
+.stats-shortcut[aria-current='page'] {
+  background: var(--pistachio); color: var(--pistachio-ink);
+  box-shadow: 0 2px 0 rgba(64, 78, 18, 0.32), 0 8px 14px -8px rgba(8, 28, 20, 0.6), inset 0 0 0 2px rgba(24, 36, 13, 0.18);
 }
 .stats-shortcut:hover {
   background: var(--pistachio-2); border-color: var(--pistachio); color: var(--pistachio-ink);
@@ -1179,7 +1188,8 @@ html.has-reveal [data-reveal].is-visible {
   .compose-body { padding: 16px 20px 22px; gap: 13px; }
   .compose-note { display: none; }
   .footer-inner { gap: 8px 14px; }
-  .footer-nav { order: 3; width: 100%; }
+  /* Phones get just the brand and the Back to top button in the footer; section links live in the top strip. */
+  .footer-nav { display: none; }
   .site-footer { margin-top: 34px; padding-bottom: 30px; }
 }
 @media (max-width: 560px) {
@@ -1219,7 +1229,7 @@ html.has-reveal [data-reveal].is-visible {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
   .ticker-track, .post.page-enter { animation: none !important; }
-  .nav-stats::before, .nav-stats::after { animation: none !important; }
+  .nav-stats::before, .nav-stats::after, .stats-shortcut::before { animation: none !important; }
   .hero:hover, .how-card:hover, .deck:hover, .empty:hover, .post:hover, .notes:hover,
   .how-steps li:hover, .notes-rules li:hover, .btn:hover:not(:disabled), .tab:hover,
   .nav-stats:hover, .stats-shortcut:hover, .mobile-nav a:hover, .footer-nav a:hover { transform: none; }
